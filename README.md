@@ -1,4 +1,4 @@
-# CareerPulse US · Le radar Big Data du premier emploi sur LinkedIn
+# LinkedIn Job Postings - Le radar Big Data du premier emploi sur LinkedIn
 
 **Où lancer sa carrière aux États-Unis ? Analyse distribuée de 123 849 offres LinkedIn.**  
 *Par Houdzi Anass & Koné Barakissa · M2 IPSSI*
