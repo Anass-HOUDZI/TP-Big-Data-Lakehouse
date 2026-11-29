@@ -59,15 +59,11 @@ TONES = {
     "dark": {"blue": "#38bdf8", "aqua": "#00a888", "orange": "#fb923c", "violet": "#a78bfa", "teal": "#2dd4bf"},
 }[MODE]
 if MODE == "light":
-    HERO_BG = "linear-gradient(125deg, #0b2e63 0%, #1552a3 45%, #257de0 78%, #00b894 132%)"
-    APP_BG = ("radial-gradient(1200px 520px at 88% -10%, rgba(0,184,148,.11), transparent 60%),"
-              "radial-gradient(1000px 520px at -10% 0%, rgba(37,125,224,.13), transparent 55%), #f4f7fb")
-    CARD_SHADOW = "0 1px 3px rgba(15,23,42,.05), 0 10px 28px -6px rgba(14,61,126,.08)"
-    CARD_HOVER_SHADOW = "0 4px 12px rgba(15,23,42,.08), 0 16px 32px -6px rgba(14,61,126,.14)"
+    APP_BG = "#f8fafc"
+    CARD_SHADOW = "0 1px 2px rgba(15,23,42,.04), 0 4px 16px -2px rgba(15,23,42,.05)"
+    CARD_HOVER_SHADOW = "0 4px 12px rgba(15,23,42,.07), 0 12px 24px -4px rgba(15,23,42,.08)"
 else:
-    HERO_BG = "linear-gradient(125deg, #091e42 0%, #13468c 48%, #1e64b8 78%, #00a888 135%)"
-    APP_BG = ("radial-gradient(1200px 520px at 88% -10%, rgba(0,168,136,.14), transparent 60%),"
-              "radial-gradient(1000px 520px at -10% 0%, rgba(56,189,248,.15), transparent 55%), #0b0f17")
+    APP_BG = "#0b0f17"
     CARD_SHADOW = "0 2px 4px rgba(0,0,0,.45), 0 10px 28px -4px rgba(0,0,0,.4)"
     CARD_HOVER_SHADOW = "0 6px 16px rgba(0,0,0,.55), 0 18px 36px -4px rgba(0,0,0,.5)"
 
@@ -78,10 +74,10 @@ def rgba(hex_color: str, alpha: float) -> str:
 
 
 TONE_CSS = "\n".join(
-    f".kpi.t-{name} {{ border-top: 4px solid {c}; background: linear-gradient(180deg, {rgba(c, .11)} 0%, {T['surface']} 68%); }}\n"
-    f".kpi.t-{name} .lbl {{ color: {c}; }}\n"
-    f".kpi.t-{name} .dot {{ background: {c}; box-shadow: 0 0 0 4px {rgba(c, .18)}; }}\n"
-    f".kpi.t-{name} .badge {{ background: {rgba(c, .13)}; color: {c}; border: 1px solid {rgba(c, .25)}; }}"
+    f".kpi.t-{name} {{ border-top: 3px solid {c}; background: {T['surface']}; }}\n"
+    f".kpi.t-{name} .lbl {{ color: {T['ink2']}; }}\n"
+    f".kpi.t-{name} .dot {{ background: {c}; }}\n"
+    f".kpi.t-{name} .badge {{ background: {T['surface_alt']}; color: {T['ink2']}; border: 1px solid {T['border']}; }}"
     for name, c in TONES.items()
 )
 
@@ -100,31 +96,29 @@ h3 {{ font-size: 1.04rem !important; font-weight: 650 !important; color: {T['ink
 .stApp {{ background: {APP_BG}; background-attachment: fixed; }}
 [data-testid="stHeader"] {{ background: transparent; }}
 
-/* ---- Bandeau d'en-tête Hero ---- */
-.hero {{ background: {HERO_BG}; border-radius: 22px; padding: 28px 32px 24px; margin: 0 0 18px 0;
-         box-shadow: 0 14px 36px -6px rgba(11,46,99,.32); position: relative; overflow: hidden;
-         border: 1px solid rgba(255,255,255,.14); }}
-.hero::after {{ content: ""; position: absolute; right: -50px; top: -75px; width: 290px; height: 290px; border-radius: 50%;
-                background: radial-gradient(circle, rgba(255,255,255,.18), transparent 70%); pointer-events: none; }}
-.hero::before {{ content: ""; position: absolute; left: 38%; bottom: -110px; width: 340px; height: 220px; border-radius: 50%;
-                 background: radial-gradient(circle, rgba(0,184,148,.22), transparent 70%); pointer-events: none; }}
+/* ---- Bandeau d'en-tête Hero (Minimaliste, fond blanc épuré sans néon) ---- */
+.hero {{ background: {T['surface']}; border-radius: 18px; padding: 24px 28px 20px; margin: 0 0 18px 0;
+         box-shadow: {CARD_SHADOW}; position: relative; border: 1px solid {T['border']}; }}
 .hero-top {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }}
-.hero .eyebrow {{ display: inline-flex; align-items: center; gap: 6px; color: #ffffff; background: rgba(255,255,255,.16);
-                  border: 1px solid rgba(255,255,255,.28); font-size: .74rem; font-weight: 700; letter-spacing: .06em;
-                  text-transform: uppercase; padding: 4px 12px; border-radius: 999px; backdrop-filter: blur(6px); }}
-.hero-chips {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; position: relative; z-index: 1; }}
+.hero .eyebrow {{ display: inline-flex; align-items: center; gap: 7px; color: {T['ink']}; background: {T['surface_alt']};
+                  border: 1px solid {T['border']}; font-size: .73rem; font-weight: 600; letter-spacing: .04em;
+                  text-transform: uppercase; padding: 4px 11px; border-radius: 999px; }}
+.hero .eyebrow-dot {{ width: 7px; height: 7px; border-radius: 50%; background: {TONES['blue']}; display: inline-block; }}
+.hero .eyebrow-muted {{ color: {T['ink2']}; font-size: .75rem; font-weight: 500; letter-spacing: .02em; }}
+.hero h1 {{ color: {T['ink']} !important; margin: 0 0 6px 0 !important; padding: 0 !important; font-size: 1.85rem !important;
+            font-weight: 800 !important; letter-spacing: -0.025em !important; }}
+.hero .scope {{ color: {T['ink2']}; margin: 0; max-width: 960px; font-size: .92rem; line-height: 1.55; }}
+.hero .scope b {{ color: {T['ink']}; font-weight: 600; }}
+.hero-chips {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 14px;
+               border-top: 1px solid {T['grid']}; }}
 .hero-chip {{ display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 500;
-              color: rgba(255,255,255,.93); background: rgba(15,23,42,.26); border: 1px solid rgba(255,255,255,.20);
-              padding: 4px 11px; border-radius: 999px; backdrop-filter: blur(4px); }}
-.hero-chip b {{ color: #ffffff; font-weight: 700; }}
-.hero h1 {{ color: #ffffff !important; margin: 0 0 6px 0 !important; padding: 0 !important; }}
-.hero .scope {{ color: rgba(255,255,255,.88); margin: 0; max-width: 960px; }}
-.hero .scope b {{ color: #ffffff; }}
+              color: {T['ink2']}; background: {T['surface_alt']}; border: 1px solid {T['border']};
+              padding: 4px 12px; border-radius: 8px; }}
+.hero-chip b {{ color: {T['ink']}; font-weight: 650; }}
 
-/* ---- Titres de section avec barre dégradée ---- */
+/* ---- Titres de section sobres ---- */
 h2 {{ display: flex; align-items: center; gap: 10px; }}
-h2::before {{ content: ""; width: 6px; height: 1.25em; border-radius: 4px;
-              background: linear-gradient(180deg, {TONES['blue']}, {TONES['aqua']}); flex: none; }}
+h2::before {{ content: ""; width: 4px; height: 1.15em; border-radius: 2px; background: {TONES['blue']}; flex: none; }}
 
 /* ---- Cartes KPI colorées ---- */
 .kpi-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 15px; margin: .5rem 0 1.05rem 0; }}
@@ -147,9 +141,9 @@ h2::before {{ content: ""; width: 6px; height: 1.25em; border-radius: 4px;
 .podium-item {{ display: flex; align-items: center; gap: 12px; background: {T['surface']};
                 border: 1px solid {T['border']}; border-radius: 14px; padding: 10px 14px;
                 box-shadow: {CARD_SHADOW}; }}
-.podium-rank {{ width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
-                font-weight: 800; font-size: .84rem; color: #ffffff;
-                background: linear-gradient(135deg, {TONES['blue']}, {TONES['aqua']}); flex: none; }}
+.podium-rank {{ width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
+                font-weight: 700; font-size: .82rem; color: {TONES['blue']}; background: {T['surface_alt']};
+                border: 1px solid {T['border']}; flex: none; }}
 .podium-body {{ min-width: 0; flex: 1; }}
 .podium-title {{ font-weight: 700; font-size: .92rem; color: {T['ink']}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
 .podium-meta {{ font-size: .80rem; color: {T['ink2']}; margin-top: 1px; font-variant-numeric: tabular-nums; }}
@@ -425,8 +419,8 @@ def page_overview():
     st.html(
         '<div class="hero">'
         '<div class="hero-top">'
-        '<span class="eyebrow">Data Lakehouse · HDFS 3.5 + Spark 4.2 + Delta Lake 4.4</span>'
-        '<span class="eyebrow">Architecture Médaillon · Couche Gold</span>'
+        '<span class="eyebrow"><span class="eyebrow-dot"></span>Data Lakehouse · HDFS 3.5 + Spark 4.2 + Delta Lake 4.4</span>'
+        '<span class="eyebrow-muted">Architecture Médaillon · Couche Gold</span>'
         '</div>'
         f'<h1>Où trouver un premier emploi à temps plein aux États-Unis ?</h1>'
         f'<p class="scope">{scope}</p>'
@@ -872,8 +866,8 @@ def page_method():
     st.html(
         '<div class="hero">'
         '<div class="hero-top">'
-        '<span class="eyebrow">Soutenance & Audit Technique</span>'
-        '<span class="eyebrow">Jours 1 → 4 · HDFS · PySpark · Delta Lake · SciPy</span>'
+        '<span class="eyebrow"><span class="eyebrow-dot"></span>Soutenance & Audit Technique</span>'
+        '<span class="eyebrow-muted">Jours 1 → 4 · HDFS · PySpark · Delta Lake · SciPy</span>'
         '</div>'
         '<h1>Méthodologie, Rigueur Statistique & Architecture Lakehouse</h1>'
         '<p class="scope">Traçabilité complète du pipeline Médaillon (Bronze → Silver → Gold), des requêtes Spark SQL '
