@@ -1,9 +1,7 @@
 # LinkedIn Job Postings - Le radar Big Data du premier emploi
 
-**Où lancer sa carrière aux États-Unis ? Analyse distribuée de 123 849 offres LinkedIn.**  
-*Par Barakissa Koné et Anass Houdzi - M2 IPSSI*
+**Par Barakissa Koné et Anass Houdzi - M2 IPSSI**  
 
----
 
 ## Contexte
 
@@ -129,3 +127,5 @@ task down             # Arrêter les conteneurs (conserve les données HDFS)
 ├── Taskfile.yml              # Commandes rapides go-task
 └── README.md                 # Guide du projet
 ```
+---
+![Dashboard LinkedIn Job Postings](https://github.com/Anass-HOUDZI/TP-Big-Data-Lakehouse/blob/main/Dashboard.png)
