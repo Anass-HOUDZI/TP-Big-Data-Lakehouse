@@ -233,6 +233,113 @@ def load_or_stop():
 
 
 # ==============================================================================
+# Requêtes Gold (J3/J4) et justifications, affichées sous chaque visualisation
+# ==============================================================================
+SQL_MAP = """WITH by_sector AS (               -- granularité offre × secteur (Silver)
+  SELECT COALESCE(state_code, 'NA') AS state_code, industry_name,
+         COUNT(DISTINCT job_id)                    AS nb_offres,
+         PERCENTILE_APPROX(annual_salary_usd, 0.5) AS salaire_median_usd
+  FROM v_silver WHERE is_junior_full_time
+  GROUP BY 1, 2),
+all_sectors AS (                       -- 'Tous secteurs' : une ligne par offre distincte
+  SELECT COALESCE(state_code, 'NA'), 'Tous secteurs', COUNT(*),
+         PERCENTILE_APPROX(annual_salary_usd, 0.5)
+  FROM v_junior_jobs GROUP BY 1)
+SELECT *, ROW_NUMBER() OVER (PARTITION BY state_code
+                             ORDER BY nb_offres DESC, industry_name) AS rang_secteur_dans_etat
+FROM by_sector
+UNION ALL SELECT *, NULL FROM all_sectors
+-- → /lakehouse/gold/junior_ft_state_industry"""
+
+SQL_TOP_STATES = """SELECT state_name, nb_offres,
+       ROUND(nb_offres * 100.0 / SUM(nb_offres) OVER (), 1) AS part_pct
+FROM junior_ft_state_industry          -- table Gold
+WHERE industry_name = :secteur_choisi AND state_code <> 'NA'
+ORDER BY nb_offres DESC
+LIMIT 12"""
+
+SQL_PARETO = """SELECT DENSE_RANK() OVER (ORDER BY nb_offres DESC) AS rang, industry_name, nb_offres,
+       ROUND(nb_offres * 100.0 / n_offres_juniors_distinctes, 2) AS part_offres_juniors_pct,
+       SUM(nb_offres) OVER (ORDER BY nb_offres DESC
+                            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+         * 100.0 / SUM(nb_offres) OVER () AS pareto_cumul_pct
+FROM (SELECT industry_name, COUNT(DISTINCT job_id) AS nb_offres
+      FROM v_silver WHERE is_junior_full_time GROUP BY industry_name)
+-- → /lakehouse/gold/junior_ft_industry_pareto"""
+
+SQL_DOMINANT = """SELECT d.state_name, d.industry_name AS secteur_dominant, d.nb_offres,
+       ROUND(d.nb_offres * 100.0 / t.nb_offres) AS part_pct, t.nb_offres AS total_etat
+FROM junior_ft_state_industry d        -- table Gold
+JOIN junior_ft_state_industry t
+  ON t.state_code = d.state_code AND t.industry_name = 'Tous secteurs'
+WHERE d.rang_secteur_dans_etat = 1 AND d.state_code <> 'NA'
+ORDER BY total_etat DESC"""
+
+SQL_TREND = """WITH ft_jobs AS (                  -- une ligne par offre temps plein distincte
+  SELECT job_id, MAX(listed_date) AS listed_date, MAX(CAST(is_entry_level AS INT)) AS is_entry
+  FROM v_silver WHERE is_full_time GROUP BY job_id),
+weekly AS (
+  SELECT DATE(DATE_TRUNC('WEEK', listed_date)) AS semaine,
+         SUM(is_entry) AS nb_offres_juniors_ft, COUNT(*) AS nb_offres_ft
+  FROM ft_jobs WHERE listed_date IS NOT NULL GROUP BY 1)
+SELECT semaine, nb_offres_juniors_ft,
+       ROUND(nb_offres_juniors_ft * 100.0 / nb_offres_ft, 2) AS part_juniors_pct,
+       LAG(nb_offres_juniors_ft, 1) OVER (ORDER BY semaine) AS semaine_precedente,
+       ROUND(AVG(nb_offres_juniors_ft) OVER (ORDER BY semaine
+             ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 1)   AS moyenne_glissante_3s
+FROM weekly
+-- → /lakehouse/gold/junior_ft_weekly_trend"""
+
+SQL_QUALITY = """SELECT state_source,   -- location_code | location_name | fips | non_identifie
+       state_check,    -- localisation vs FIPS : concordant | discordant | non_comparable
+       COUNT(*) AS nb_offres
+FROM v_junior_jobs     -- une ligne par offre distincte
+GROUP BY state_source, state_check
+-- → /lakehouse/gold/junior_ft_state_quality"""
+
+SQL_SEGMENTS = """-- Agrégation PySpark par État (offres temps plein distinctes, État identifié), J4 §2
+SELECT state_code,
+       SUM(CAST(is_entry_level AS INT))                                AS nb_offres_juniors_ft,
+       ROUND(SUM(CAST(is_entry_level AS INT)) * 100.0 / COUNT(*), 2)   AS part_juniors_ft_pct,
+       PERCENTILE_APPROX(IF(is_entry_level, annual_salary_usd, NULL), 0.5) AS salaire_median_junior_usd,
+       AVG(IF(is_entry_level, CAST(is_remote AS DOUBLE), NULL))        AS part_remote_juniors
+FROM full_time_jobs GROUP BY state_code
+-- + nb_secteurs_juniors (COUNT DISTINCT industry_name), puis en Python :
+-- log1p(volumes) → StandardScaler → KMeans(k=4, n_init=20, random_state=42)
+-- → /lakehouse/gold/state_junior_segments"""
+
+WHY = {
+    "map": "**Comptage en offres distinctes** (`COUNT(DISTINCT job_id)`) : une offre liée à 3 secteurs est comptée une fois "
+           "par secteur, mais **une seule fois** dans « Tous secteurs », calculé à part. Les offres sans État identifiable "
+           "restent dans `NA` (KPI « Sans État identifié ») au lieu d'être réparties arbitrairement. Le salaire est résumé "
+           "par la **médiane** (`PERCENTILE_APPROX`) car sa distribution est asymétrique (skewness = 2,54).",
+    "states": "Les volumes par État sont très asymétriques (skewness = 2,07 ; moyenne 546 contre médiane 344) : un classement "
+              "et une **part en %** des offres localisées se lisent mieux qu'une moyenne.",
+    "pareto": "`DENSE_RANK` classe les secteurs et la **somme cumulée** (fenêtre `ROWS UNBOUNDED PRECEDING`) donne la courbe de "
+              "Pareto : la répartition par secteur est extrêmement concentrée (skewness = 8,89 ; moyenne 124 contre médiane 11). "
+              "Les parts sont calculées sur les offres juniors **distinctes**, d'où une somme supérieure à 100 %.",
+    "dominant": "`ROW_NUMBER() OVER (PARTITION BY state_code ORDER BY nb_offres DESC)` désigne un seul secteur dominant par État "
+                "(égalités départagées par ordre alphabétique). La part est rapportée au total de l'État, tous secteurs.",
+    "trend": "`LAG` compare chaque semaine à la précédente et la moyenne glissante sur 3 semaines lisse le bruit. "
+             "On suit aussi la **part** de juniors parmi le temps plein : elle reste stable, ce qui montre que le pic final "
+             "vient de la date de collecte du dataset, pas d'un changement du marché.",
+    "quality": "Chaque offre garde la méthode qui a servi à trouver son État (`state_source`). Quand la localisation et le code "
+               "FIPS sont tous deux présents, on vérifie qu'ils désignent le même État : **100 % de concordance**, ce qui "
+               "valide la règle de rattachement.",
+    "segments": "Les volumes et le salaire sont asymétriques : `log1p` réduit l'effet des valeurs extrêmes, puis `StandardScaler` "
+                "met les 5 variables à la même échelle pour que le volume n'écrase pas la distance euclidienne du K-Means. "
+                "k = 4, segments nommés d'après les **médianes** de chaque cluster.",
+}
+
+
+def sql_box(sql: str, why_key: str):
+    """Requête Spark SQL de la table Gold et justification statistique, repliées sous la visualisation."""
+    with st.expander("Requête SQL & Justification statistique"):
+        st.code(sql, language="sql")
+        st.markdown(WHY[why_key])
+
+
+# ==============================================================================
 # Page 1 — Vue d'ensemble
 # ==============================================================================
 def page_overview():
@@ -301,6 +408,7 @@ def page_overview():
         fig.update_layout(dragmode=False)
         show(fig, "map")
         st.caption("Gris : aucune offre du secteur dans l'État. Survolez un État pour le détail.")
+        sql_box(SQL_MAP, "map")
     with col_rank, st.container(border=True, key="card_rank"):
         st.subheader("Top 12 des États")
         top = known.sort_values(["nb_offres", "state_name"], ascending=[False, True]).head(12)
@@ -311,6 +419,7 @@ def page_overview():
                    T["accent"], 470)
         show(fig, "states")
         st.caption("Part calculée sur les offres localisées du filtre courant.")
+        sql_box(SQL_TOP_STATES, "states")
 
     # ==========================================================================
     st.header("Secteurs")
@@ -331,6 +440,7 @@ def page_overview():
         show(fig, "sectors")
         st.html('<p class="note">Une offre peut relever de <b>jusqu\'à 3 secteurs</b> : elle est comptée dans chacun. '
                 "Les parts se recouvrent donc et leur somme dépasse 100 %. « Tous secteurs » compte chaque offre une seule fois.</p>")
+        sql_box(SQL_PARETO, "pareto")
     with col_dom, st.container(border=True, key="card_dominant"):
         st.subheader("Secteur dominant par État")
         dom = df_map[(df_map["rang_secteur_dans_etat"] == 1) & (df_map["state_code"] != "NA")]
@@ -353,6 +463,7 @@ def page_overview():
             },
         )
         st.caption("Trié par volume total d'offres juniors de l'État. Cliquez un en-tête pour trier, ou utilisez la recherche du tableau.")
+        sql_box(SQL_DOMINANT, "dominant")
 
     # ==========================================================================
     st.header("Analyses complémentaires")
@@ -377,6 +488,7 @@ def page_overview():
             st.html(f'<p class="note">Le dataset est un <b>instantané</b> : les offres se concentrent sur les dernières semaines '
                     f"collectées (semaine du {last.semaine:%d/%m/%Y} : {fmt(last.nb_offres_juniors_ft)} offres). "
                     f"La part des juniors reste stable, autour de {pct(d.tail(4)['part_juniors_pct'].mean(), 0)} des offres à temps plein.</p>")
+            sql_box(SQL_TREND, "trend")
     with tab_quality:
         try:
             q = load_gold_table(GOLD_QUALITY)
@@ -399,6 +511,7 @@ def page_overview():
                            [f"<b>{labels.get(s, s)}</b><br>{fmt(v)} offres" for s, v in zip(by_src["state_source"], by_src["nb_offres"])],
                            [T["muted"] if s == "non_identifie" else T["accent"] for s in by_src["state_source"]], 230)
                 show(fig, "quality")
+                sql_box(SQL_QUALITY, "quality")
             with colm:
                 comp = q[q["state_check"] != "non_comparable"]["nb_offres"].sum()
                 conc = q[q["state_check"] == "concordant"]["nb_offres"].sum()
@@ -448,6 +561,7 @@ def page_overview():
                 "part": st.column_config.NumberColumn("Part juniors (méd.)", format="%.1f %%"),
                 "salaire": st.column_config.NumberColumn("Salaire médian ($)", format="localized"),
             })
+            sql_box(SQL_SEGMENTS, "segments")
 
 
 # ==============================================================================
@@ -475,32 +589,11 @@ Une offre multi-secteurs est comptée dans chaque secteur ; la ligne « Tous sec
 **Offre synthétique** — l'offre `job_id = 9999999999` insérée par le test `MERGE INTO` (J2) est exclue : l'analyse lit la version 0 de la Silver.
 """)
     with t_sql:
-        st.markdown("**Carte et KPI** — `/lakehouse/gold/junior_ft_state_industry`")
-        st.code("""SELECT COALESCE(state_code, 'NA') AS state_code, industry_name,
-       COUNT(DISTINCT job_id)                    AS nb_offres,
-       PERCENTILE_APPROX(annual_salary_usd, 0.5) AS salaire_median_usd,
-       ROW_NUMBER() OVER (PARTITION BY state_code
-                          ORDER BY COUNT(DISTINCT job_id) DESC) AS rang_secteur_dans_etat
-FROM v_silver                    -- granularité offre × secteur
-WHERE is_junior_full_time
-GROUP BY state_code, industry_name
-UNION ALL                        -- 'Tous secteurs' : une ligne par offre
-SELECT COALESCE(state_code, 'NA'), 'Tous secteurs', COUNT(*), PERCENTILE_APPROX(annual_salary_usd, 0.5), NULL
-FROM v_junior_jobs GROUP BY state_code""", language="sql")
-        st.markdown("**Classement des secteurs (Pareto)** — `/lakehouse/gold/junior_ft_industry_pareto`")
-        st.code("""SELECT DENSE_RANK() OVER (ORDER BY nb_offres DESC) AS rang, industry_name, nb_offres,
-       ROUND(nb_offres * 100.0 / n_offres_juniors_distinctes, 2) AS part_offres_juniors_pct,
-       SUM(nb_offres) OVER (ORDER BY nb_offres DESC
-                            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
-         * 100.0 / SUM(nb_offres) OVER () AS pareto_cumul_pct
-FROM (SELECT industry_name, COUNT(DISTINCT job_id) AS nb_offres
-      FROM v_silver WHERE is_junior_full_time GROUP BY industry_name)""", language="sql")
-        st.markdown("**Tendance hebdomadaire** — `/lakehouse/gold/junior_ft_weekly_trend`")
-        st.code("""SELECT semaine, nb_offres_juniors_ft,
-       LAG(nb_offres_juniors_ft, 1) OVER (ORDER BY semaine) AS semaine_precedente,
-       AVG(nb_offres_juniors_ft) OVER (ORDER BY semaine
-                                       ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS moyenne_glissante_3s
-FROM weekly""", language="sql")
+        for title, sql in [("Carte et KPI", SQL_MAP), ("Classement des secteurs (Pareto)", SQL_PARETO),
+                           ("Secteur dominant par État", SQL_DOMINANT), ("Tendance hebdomadaire", SQL_TREND),
+                           ("Fiabilité du rattachement", SQL_QUALITY), ("Segmentation K-Means", SQL_SEGMENTS)]:
+            st.markdown(f"**{title}**")
+            st.code(sql, language="sql")
     with t_stats:
         st.markdown("""
 **Médiane et IQR plutôt que moyenne** (J3) — distributions asymétriques à droite :
@@ -516,6 +609,8 @@ Les salaires ne sont connus que pour ≈ 24 % des offres juniors : les médianes
 **Tests d'hypothèses** (J4, `scipy.stats`)
 - *Kruskal-Wallis* — salaire junior entre les 5 premiers secteurs : H = 373,3, p ≈ 1,6·10⁻⁷⁹, ε² = 0,13 → différences significatives et d'ampleur modérée.
 - *χ² d'indépendance* — part d'Entry level parmi le temps plein selon la région de recensement : χ² = 142,6, p ≈ 10⁻³⁰, V de Cramér = 0,04 → dépendance significative mais **très faible** (Midwest 34 %, Northeast 29 %).
+- *Mann-Whitney U* — salaire junior en télétravail vs sur site : médianes 79 500 $ contre 54 080 $, p ≈ 4,7·10⁻⁴³, |r| rang-bisériale = 0,37 → les offres en télétravail paient nettement plus (effet moyen).
+- *Spearman* — volume d'offres juniors vs salaire médian junior, sur 44 États (≥ 20 salaires) : ρ = 0,20, p = 0,20 → **pas de lien significatif** : les grands bassins d'emploi ne paient pas mieux.
 
 **Segmentation K-Means** (J4) — 51 États décrits par 5 variables (volume junior, part des juniors, salaire médian,
 nombre de secteurs, télétravail) ; `log1p` sur les volumes puis `StandardScaler`, k = 4, segments nommés d'après leurs médianes.

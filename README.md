@@ -31,7 +31,7 @@ Les conteneurs `namenode`, `datanode1` à `datanode3`, `spark-jupyter` et `strea
 
 **Étape 2 — Exécuter les notebooks dans l’ordre J1 → J2 → J3 → J4**
 
-Ouvrez [JupyterLab](http://localhost:8888/?token=bigdata) (token : `bigdata`), ouvrez chaque notebook du dossier `notebooks/` puis **Run → Run All Cells**. Chaque notebook lit ce que le précédent a écrit : l’ordre est obligatoire.
+Ouvrez [JupyterLab](http://localhost:8888/?token=bigdata) (token : `bigdata`), ouvrez chaque notebook du dossier `notebooks/` puis **Run → Run All Cells**. Les notebooks sont déjà enregistrés avec leurs résultats : on peut les lire sans les relancer. Chaque notebook lit ce que le précédent a écrit : l’ordre est obligatoire.
 
 J1 télécharge le dataset automatiquement. Si le téléchargement échoue, téléchargez le ZIP depuis Kaggle et décompressez-le dans `data_raw/linkedin-job-postings/`. Ce dossier doit contenir `postings.csv` et les sous-dossiers `companies/`, `jobs/` et `mappings/`.
 
@@ -76,7 +76,7 @@ task test:notebooks          # exécute J1 → J4 et vérifie les tables Delta B
 | **J1 — Bronze** | Importe les CSV dans HDFS (lecture multiligne) et crée les tables Delta brutes. | Blocs de 16 Mo, `fsck`, 1 bloc = 1 partition Spark, métadonnées d’ingestion |
 | **J2 — Silver** | Nettoie les offres, les rattache à un État lorsque c’est possible et les relie à leurs secteurs. | Broadcast Hash Join, `_delta_log`, Schema Enforcement, `MERGE INTO`, Time Travel (`versionAsOf`) |
 | **J3 — Gold** | Produit les agrégats SQL pour la carte, le classement des secteurs, la tendance hebdomadaire et la qualité du rattachement géographique. | `SKEWNESS`, `PERCENTILE_APPROX`, `DENSE_RANK`, Pareto cumulé, `LAG`, `OPTIMIZE` |
-| **J4 — Statistiques** | Exécute les tests statistiques et segmente les États avec K-Means. | Kruskal-Wallis, χ², K-Means (`log1p` + `StandardScaler`) |
+| **J4 — Statistiques** | Exécute les tests statistiques et segmente les États avec K-Means. | Kruskal-Wallis, χ², Mann-Whitney U, Spearman, K-Means (`log1p` + `StandardScaler`) |
 
 Tables Gold lues par le dashboard : `junior_ft_state_industry`, `junior_ft_industry_pareto`, `junior_ft_weekly_trend`, `junior_ft_state_quality`, `state_junior_segments`.
 
@@ -95,6 +95,17 @@ Tables Gold lues par le dashboard : `junior_ft_state_industry`, `junior_ft_indus
 | Retail | 2 805 | 2 747 | 58 |
 
 La carte couvre **50 États et Washington, D.C.** Le **Texas** arrive en tête avec **2 714 offres**. Une offre peut relever de plusieurs secteurs. Dans « Tous secteurs », elle est comptée une seule fois.
+
+### Résultats des tests statistiques (J4)
+
+| Test | Question | Résultat |
+|---|---|---|
+| Kruskal-Wallis | Le salaire junior varie-t-il selon le secteur (top 5) ? | Oui, p ≈ 10⁻⁷⁹, effet modéré (ε² = 0,13) |
+| χ² | La part de juniors dépend-elle de la région ? | Oui, mais effet très faible (V de Cramér = 0,04) |
+| Mann-Whitney U | Le télétravail paie-t-il mieux les juniors ? | Oui : médiane 79 500 $ contre 54 080 $, p ≈ 10⁻⁴³ |
+| Spearman | Les États qui recrutent le plus paient-ils mieux ? | Non : ρ = 0,20, p = 0,20 (44 États) |
+
+Chaque graphique du dashboard a un bloc dépliable **« Requête SQL & Justification statistique »** avec la requête Spark SQL de sa table Gold.
 
 ## 6. Commandes utiles
 
