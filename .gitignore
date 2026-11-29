@@ -12,3 +12,5 @@ spark-warehouse/
 metastore_db/
 derby.log
 .venv/
+.agents/
+
