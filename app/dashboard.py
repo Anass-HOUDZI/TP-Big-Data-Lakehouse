@@ -1,6 +1,9 @@
 """Dashboard Streamlit — offres LinkedIn juniors à temps plein (couche Gold, HDFS + Delta Lake).
 
-Le dashboard ne lit QUE des tables pré-calculées de /lakehouse/gold/ (consigne J4).
+Design System adapté de « Alignly — HR Management Dashboard » (Dribbble) :
+- Palette signature : Sage Mint (#7bc67e), Deep Petrol Slate (#3d6b82), Cool Bento Surface (#f3f6f8), Pure Canvas (#ffffff).
+- Cartes Bento harmonisées (rayon 24px, hauteurs alignées, sans bordures néon ni liserés multicolores).
+- Le dashboard ne lit QUE des tables pré-calculées de /lakehouse/gold/ (consigne J4).
 """
 from datetime import timedelta
 
@@ -10,8 +13,8 @@ import streamlit as st
 from pyspark.sql import SparkSession
 
 st.set_page_config(
-    page_title="Offres juniors · LinkedIn Lakehouse",
-    page_icon=":material/map:",
+    page_title="Alignly · Offres Juniors LinkedIn Lakehouse",
+    page_icon=":material/work:",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -29,172 +32,639 @@ N_ZONES = 51  # 50 États + District of Columbia
 US_MEDIAN_SALARY_REF = 55110.0
 
 # ==============================================================================
-# Thème : palette de référence (validée CVD), déclinée en clair et en sombre
+# Design System « Alignly HR » (Sage Mint + Deep Petrol + Soft Bento Cards)
 # ==============================================================================
 THEMES = {
     "light": dict(
-        surface="#ffffff", plane="#f9f9f9", ink="#0f172a", ink2="#475569", grid="#e2e8f0",
-        axis="#cbd5e1", border="rgba(15,23,42,0.09)", accent="#257de0", muted="#cbd5e1",
-        land="#f1f5f9", aqua="#00b894", surface_alt="#f8fafc",
-        seq=["#dbeafe", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"],
-        ordinal=["#338ced", "#00b894", "#6a4ce2", "#f47230"],
+        canvas="#ffffff",
+        card="#f3f6f8",
+        card_inner="#ffffff",
+        petrol="#3d6b82",
+        petrol_dark="#2b5063",
+        petrol_soft="#e4eef3",
+        sage="#7bc67e",
+        sage_dark="#2e7d32",
+        sage_soft="#e6f5e7",
+        amber_soft="#fef3c7",
+        amber_ink="#b45309",
+        ink="#111827",
+        ink2="#6b7280",
+        ink3="#9ca3af",
+        grid="#e5e9ed",
+        axis="#cfd8df",
+        border="rgba(17,24,39,0.06)",
+        accent="#3d6b82",
+        muted="#d5dde3",
+        land="#eaeff3",
+        aqua="#7bc67e",
+        seq=["#e4eef3", "#c3d9e4", "#9abdd0", "#6f9eb8", "#4f819c", "#3d6b82", "#26495c"],
+        ordinal=["#7bc67e", "#3d6b82", "#6899b0", "#a3b8c4"],
     ),
     "dark": dict(
-        surface="#161b26", plane="#0b0f17", ink="#f1f5f9", ink2="#94a3b8", grid="#263042",
-        axis="#334155", border="rgba(255,255,255,0.10)", accent="#38bdf8", muted="#334155",
-        land="#1e293b", aqua="#00a888", surface_alt="#1e2536",
-        seq=["#0e3d7e", "#0f4a96", "#1757ac", "#2370cd", "#338ced", "#6aabf1", "#bae6fd"],
-        ordinal=["#38bdf8", "#00b894", "#a78bfa", "#fb923c"],
+        canvas="#0d131a",
+        card="#151f28",
+        card_inner="#1c2834",
+        petrol="#4b839e",
+        petrol_dark="#3d6b82",
+        petrol_soft="rgba(75,131,158,0.18)",
+        sage="#7bc67e",
+        sage_dark="#a7e0a9",
+        sage_soft="rgba(123,198,126,0.18)",
+        amber_soft="rgba(245,158,11,0.16)",
+        amber_ink="#fbbf24",
+        ink="#f3f4f6",
+        ink2="#9ca3af",
+        ink3="#6b7280",
+        grid="#243240",
+        axis="#334556",
+        border="rgba(255,255,255,0.07)",
+        accent="#5b9bd5",
+        muted="#2c3b4a",
+        land="#1d2935",
+        aqua="#7bc67e",
+        seq=["#1b2e3b", "#244052", "#2e546b", "#3d6b82", "#5689a3", "#7eb0c9", "#b6d8e8"],
+        ordinal=["#7bc67e", "#4b839e", "#76a7bf", "#526675"],
     ),
 }
 try:
     MODE = "dark" if st.context.theme.type == "dark" else "light"
-except Exception:  # contexte sans navigateur (tests)
+except Exception:
     MODE = "light"
 T = THEMES[MODE]
-FONT = "Inter, 'Segoe UI', system-ui, -apple-system, sans-serif"
-# Teintes décoratives (créneaux catégoriels de la palette) : identité visuelle des cartes
-TONES = {
-    "light": {"blue": "#257de0", "aqua": "#00b894", "orange": "#f47230", "violet": "#6a4ce2", "teal": "#0d9488"},
-    "dark": {"blue": "#38bdf8", "aqua": "#00a888", "orange": "#fb923c", "violet": "#a78bfa", "teal": "#2dd4bf"},
-}[MODE]
-if MODE == "light":
-    APP_BG = "#f8fafc"
-    CARD_SHADOW = "0 1px 2px rgba(15,23,42,.04), 0 4px 16px -2px rgba(15,23,42,.05)"
-    CARD_HOVER_SHADOW = "0 4px 12px rgba(15,23,42,.07), 0 12px 24px -4px rgba(15,23,42,.08)"
-else:
-    APP_BG = "#0b0f17"
-    CARD_SHADOW = "0 2px 4px rgba(0,0,0,.45), 0 10px 28px -4px rgba(0,0,0,.4)"
-    CARD_HOVER_SHADOW = "0 6px 16px rgba(0,0,0,.55), 0 18px 36px -4px rgba(0,0,0,.5)"
-
-
-def rgba(hex_color: str, alpha: float) -> str:
-    h = hex_color.lstrip("#")
-    return f"rgba({int(h[0:2], 16)},{int(h[2:4], 16)},{int(h[4:6], 16)},{alpha})"
-
-
-TONE_CSS = "\n".join(
-    f".kpi.t-{name} {{ border-top: 3px solid {c}; background: {T['surface']}; }}\n"
-    f".kpi.t-{name} .lbl {{ color: {T['ink2']}; }}\n"
-    f".kpi.t-{name} .dot {{ background: {c}; }}\n"
-    f".kpi.t-{name} .badge {{ background: {T['surface_alt']}; color: {T['ink2']}; border: 1px solid {T['border']}; }}"
-    for name, c in TONES.items()
-)
+FONT = "'Plus Jakarta Sans', Inter, 'Segoe UI', system-ui, -apple-system, sans-serif"
 
 st.html(f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-.stApp, .stMarkdown, .stCaption, h1, h2, h3, h4, label, button, input {{ font-family: {FONT}; }}
-.block-container {{ max-width: 1400px; padding-top: 3.6rem; padding-bottom: 3rem; }}
-h1 {{ font-size: 1.95rem !important; font-weight: 800 !important; letter-spacing: -0.02em; margin-bottom: .15rem !important; }}
-h2 {{ font-size: 1.32rem !important; font-weight: 700 !important; margin-top: 1.7rem !important; letter-spacing: -0.01em; }}
-h3 {{ font-size: 1.04rem !important; font-weight: 650 !important; color: {T['ink']}; }}
-.scope {{ color: {T['ink2']}; font-size: .93rem; margin: 0 0 .85rem 0; line-height: 1.55; }}
-.scope b {{ color: {T['ink']}; font-weight: 600; }}
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 
-/* ---- Fond de page : léger halo bleu / aqua ---- */
-.stApp {{ background: {APP_BG}; background-attachment: fixed; }}
-[data-testid="stHeader"] {{ background: transparent; }}
+.stApp, .stMarkdown, .stCaption, h1, h2, h3, h4, label, button, input {{
+    font-family: {FONT};
+}}
+.block-container {{
+    max-width: 1420px;
+    padding-top: 3.2rem;
+    padding-bottom: 3rem;
+}}
+.stApp {{
+    background: {T['canvas']};
+}}
+[data-testid="stHeader"] {{
+    background: transparent;
+}}
 
-/* ---- Bandeau d'en-tête Hero (Minimaliste, fond blanc épuré sans néon) ---- */
-.hero {{ background: {T['surface']}; border-radius: 18px; padding: 24px 28px 20px; margin: 0 0 18px 0;
-         box-shadow: {CARD_SHADOW}; position: relative; border: 1px solid {T['border']}; }}
-.hero-top {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }}
-.hero .eyebrow {{ display: inline-flex; align-items: center; gap: 7px; color: {T['ink']}; background: {T['surface_alt']};
-                  border: 1px solid {T['border']}; font-size: .73rem; font-weight: 600; letter-spacing: .04em;
-                  text-transform: uppercase; padding: 4px 11px; border-radius: 999px; }}
-.hero .eyebrow-dot {{ width: 7px; height: 7px; border-radius: 50%; background: {TONES['blue']}; display: inline-block; }}
-.hero .eyebrow-muted {{ color: {T['ink2']}; font-size: .75rem; font-weight: 500; letter-spacing: .02em; }}
-.hero h1 {{ color: {T['ink']} !important; margin: 0 0 6px 0 !important; padding: 0 !important; font-size: 1.85rem !important;
-            font-weight: 800 !important; letter-spacing: -0.025em !important; }}
-.hero .scope {{ color: {T['ink2']}; margin: 0; max-width: 960px; font-size: .92rem; line-height: 1.55; }}
-.hero .scope b {{ color: {T['ink']}; font-weight: 600; }}
-.hero-chips {{ display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 14px;
-               border-top: 1px solid {T['grid']}; }}
-.hero-chip {{ display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; font-weight: 500;
-              color: {T['ink2']}; background: {T['surface_alt']}; border: 1px solid {T['border']};
-              padding: 4px 12px; border-radius: 8px; }}
-.hero-chip b {{ color: {T['ink']}; font-weight: 650; }}
+/* ---- Top Navigation Pills (Style Alignly : Sage Green active pill + Soft Gray inactive pills) ---- */
+[data-testid="stTopNavLink"] {{
+    background: {T['card']} !important;
+    border-radius: 999px !important;
+    padding: 6px 18px !important;
+    margin-right: 6px !important;
+    font-weight: 600 !important;
+    transition: all .18s ease !important;
+}}
+[data-testid="stTopNavLink"][aria-current="page"] {{
+    background: {T['sage']} !important;
+}}
+[data-testid="stTopNavLink"][aria-current="page"],
+[data-testid="stTopNavLink"][aria-current="page"] * {{
+    color: #ffffff !important;
+}}
 
-/* ---- Titres de section sobres ---- */
-h2 {{ display: flex; align-items: center; gap: 10px; }}
-h2::before {{ content: ""; width: 4px; height: 1.15em; border-radius: 2px; background: {TONES['blue']}; flex: none; }}
+/* ---- En-tête éditorial Alignly (Portal > Dashboard + Titre + Pilules d'action à droite) ---- */
+.alignly-header {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 8px 4px 20px 4px;
+    margin-bottom: 6px;
+}}
+.alignly-breadcrumb {{
+    font-size: .82rem;
+    font-weight: 500;
+    color: {T['ink2']};
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}}
+.alignly-breadcrumb b {{
+    color: {T['ink']};
+    font-weight: 600;
+}}
+.alignly-title {{
+    font-size: 2.05rem !important;
+    font-weight: 600 !important;
+    color: {T['ink']} !important;
+    letter-spacing: -0.025em !important;
+    line-height: 1.18 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}}
+.alignly-sub {{
+    color: {T['ink2']};
+    font-size: .90rem;
+    margin: 6px 0 0 0;
+    line-height: 1.5;
+}}
+.alignly-sub b {{
+    color: {T['ink']};
+    font-weight: 600;
+}}
+.alignly-pills {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}}
+.pill-gray {{
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: {T['card']};
+    color: {T['ink']};
+    font-size: .81rem;
+    font-weight: 600;
+    padding: 9px 16px;
+    border-radius: 999px;
+    border: 1px solid {T['border']};
+}}
+.pill-sage {{
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: {T['sage']};
+    color: #ffffff;
+    font-size: .81rem;
+    font-weight: 600;
+    padding: 9px 18px;
+    border-radius: 999px;
+    box-shadow: 0 4px 12px rgba(123,198,126,.28);
+}}
 
-/* ---- Cartes KPI colorées ---- */
-.kpi-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 15px; margin: .5rem 0 1.05rem 0; }}
-.kpi {{ background: {T['surface']}; border: 1px solid {T['border']}; border-radius: 18px; padding: 16px 18px 15px; min-width: 0;
-        box-shadow: {CARD_SHADOW}; transition: transform .18s ease, box-shadow .18s ease; position: relative; overflow: hidden; }}
-.kpi:hover {{ transform: translateY(-3px); box-shadow: {CARD_HOVER_SHADOW}; }}
-.kpi-head {{ display: flex; align-items: center; justify-content: space-between; gap: 8px; }}
-.kpi .lbl {{ color: {T['ink2']}; font-size: .76rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
-             display: flex; align-items: center; gap: 8px; }}
-.kpi .dot {{ width: 8px; height: 8px; border-radius: 50%; background: {T['accent']}; flex: none; }}
-.kpi .badge {{ font-size: .71rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }}
-.kpi .val {{ color: {T['ink']}; font-size: 2.05rem; font-weight: 800; line-height: 1.15; margin-top: 9px;
-             font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: -0.02em; }}
-.kpi .sub {{ color: {T['ink2']}; font-size: .83rem; margin-top: 4px; line-height: 1.35; }}
-{TONE_CSS}
+/* ---- Titres de section Alignly ---- */
+h2 {{
+    font-size: 1.28rem !important;
+    font-weight: 600 !important;
+    color: {T['ink']} !important;
+    letter-spacing: -0.015em !important;
+    margin-top: 1.6rem !important;
+    margin-bottom: .6rem !important;
+}}
+h3 {{
+    font-size: 1.12rem !important;
+    font-weight: 600 !important;
+    color: {T['ink']} !important;
+    letter-spacing: -0.01em !important;
+    margin-bottom: .2rem !important;
+}}
 
-/* ---- Bandeau Podium Top 3 États ---- */
-.podium-strip {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px;
-                 margin: 0 0 1.25rem 0; }}
-.podium-item {{ display: flex; align-items: center; gap: 12px; background: {T['surface']};
-                border: 1px solid {T['border']}; border-radius: 14px; padding: 10px 14px;
-                box-shadow: {CARD_SHADOW}; }}
-.podium-rank {{ width: 32px; height: 32px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
-                font-weight: 700; font-size: .82rem; color: {TONES['blue']}; background: {T['surface_alt']};
-                border: 1px solid {T['border']}; flex: none; }}
-.podium-body {{ min-width: 0; flex: 1; }}
-.podium-title {{ font-weight: 700; font-size: .92rem; color: {T['ink']}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-.podium-meta {{ font-size: .80rem; color: {T['ink2']}; margin-top: 1px; font-variant-numeric: tabular-nums; }}
+/* ---- Cartes Bento Alignly (Fond doux #f3f6f8, rayon 24px, zéro bordure criarde) ---- */
+[class*="st-key-card"] {{
+    background: {T['card']} !important;
+    border-radius: 24px !important;
+    border: 1px solid {T['border']} !important;
+    padding: 20px 22px 14px !important;
+    box-shadow: none !important;
+}}
+[class*="st-key-card_toolbar"] {{
+    background: {T['card']} !important;
+    border-radius: 20px !important;
+    padding: 14px 18px 12px !important;
+    margin-bottom: 16px !important;
+}}
 
-/* ---- Graphiques & Conteneurs posés sur des cartes ---- */
-[class*="st-key-card"] {{ background: {T['surface']}; border-radius: 18px !important; box-shadow: {CARD_SHADOW};
-                          border: 1px solid {T['border']} !important; padding: 16px 18px 10px; }}
-.note {{ color: {T['ink2']}; font-size: .85rem; background: {rgba(TONES['blue'], .07)}; border-left: 3.5px solid {TONES['blue']};
-         border-radius: 0 12px 12px 0; padding: 10px 14px; margin: .35rem 0 .85rem 0; line-height: 1.5; }}
-.note b {{ color: {T['ink']}; }}
-[data-testid="stDataFrame"] {{ border-radius: 12px; overflow: hidden; }}
+/* ---- En-tête interne de carte Bento (Sous-titre gris + Titre + Bouton flèche circulaire blanc) ---- */
+.bento-head {{
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+}}
+.bento-eyebrow {{
+    font-size: .78rem;
+    font-weight: 500;
+    color: {T['ink2']};
+    margin-bottom: 2px;
+}}
+.bento-title {{
+    font-size: 1.22rem;
+    font-weight: 600;
+    color: {T['ink']};
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+}}
+.bento-arrow {{
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: {T['card_inner']};
+    color: {T['ink']};
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .95rem;
+    font-weight: 600;
+    flex: none;
+    box-shadow: 0 2px 6px rgba(0,0,0,.04);
+}}
 
-/* ---- Cartes Tests Statistiques & Architecture (Page Méthodologie) ---- */
-.stat-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin: .8rem 0 1.4rem 0; }}
-.stat-card {{ background: {T['surface']}; border: 1px solid {T['border']}; border-radius: 16px; padding: 16px 18px;
-              box-shadow: {CARD_SHADOW}; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; }}
-.stat-card .stat-top {{ display: flex; align-items: center; justify-content: space-between; gap: 8px; }}
-.stat-card .stat-name {{ font-size: .82rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: {TONES['blue']}; }}
-.stat-card .verdict {{ font-size: .73rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; }}
-.verdict.ok {{ background: {rgba(TONES['aqua'], .15)}; color: {TONES['aqua']}; border: 1px solid {rgba(TONES['aqua'], .3)}; }}
-.verdict.neutral {{ background: {rgba(TONES['orange'], .14)}; color: {TONES['orange']}; border: 1px solid {rgba(TONES['orange'], .3)}; }}
-.stat-card .stat-q {{ font-size: .95rem; font-weight: 700; color: {T['ink']}; line-height: 1.35; }}
-.stat-card .stat-metrics {{ font-size: .82rem; font-weight: 600; color: {T['ink2']}; font-variant-numeric: tabular-nums;
-                            background: {T['surface_alt']}; padding: 6px 10px; border-radius: 8px; }}
-.stat-card .stat-takeaway {{ font-size: .84rem; color: {T['ink2']}; line-height: 1.45; }}
+/* ---- Grille KPI Harmonisée (5 cartes de hauteur strictement identique, style Alignly) ---- */
+.kpi-grid {{
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 14px;
+    margin: .2rem 0 1.1rem 0;
+    align-items: stretch;
+}}
+@media (max-width: 1100px) {{
+    .kpi-grid {{
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    }}
+}}
+.kpi {{
+    background: {T['card']};
+    border: 1px solid {T['border']};
+    border-radius: 24px;
+    padding: 18px 20px;
+    min-height: 148px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    transition: transform .16s ease;
+}}
+.kpi:hover {{
+    transform: translateY(-2px);
+}}
+.kpi.kpi-petrol {{
+    background: {T['petrol']};
+    border-color: {T['petrol']};
+}}
+.kpi-top {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}}
+.kpi-left {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}}
+.kpi-icon {{
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: {T['petrol']};
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .82rem;
+    font-weight: 700;
+    flex: none;
+}}
+.kpi.kpi-petrol .kpi-icon {{
+    background: rgba(255,255,255,.18);
+    color: #ffffff;
+}}
+.kpi .lbl {{
+    color: {T['ink2']};
+    font-size: .80rem;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}}
+.kpi.kpi-petrol .lbl {{
+    color: rgba(255,255,255,.85);
+}}
+.kpi .badge {{
+    background: {T['sage']};
+    color: #ffffff;
+    font-size: .72rem;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex: none;
+}}
+.kpi .badge.badge-soft {{
+    background: {T['card_inner']};
+    color: {T['ink2']};
+    border: 1px solid {T['border']};
+}}
+.kpi.kpi-petrol .badge {{
+    background: {T['sage']};
+    color: #ffffff;
+}}
+.kpi .val {{
+    color: {T['ink']};
+    font-size: 2.15rem;
+    font-weight: 600;
+    line-height: 1.1;
+    margin: 12px 0 6px 0;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    letter-spacing: -0.03em;
+}}
+.kpi.kpi-petrol .val {{
+    color: #ffffff;
+}}
+.kpi .sub {{
+    color: {T['ink2']};
+    font-size: .79rem;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}}
+.kpi.kpi-petrol .sub {{
+    color: rgba(255,255,255,.78);
+}}
 
-.arch-flow {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin: .8rem 0 1.4rem 0; }}
-.arch-step {{ background: {T['surface']}; border: 1px solid {T['border']}; border-radius: 16px; padding: 15px 17px;
-              box-shadow: {CARD_SHADOW}; border-left: 4px solid {TONES['blue']}; }}
-.arch-step .step-tag {{ font-size: .74rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: {TONES['blue']}; }}
-.arch-step .step-title {{ font-size: 1.0rem; font-weight: 700; color: {T['ink']}; margin: 4px 0 6px 0; }}
-.arch-step .step-desc {{ font-size: .84rem; color: {T['ink2']}; line-height: 1.45; margin: 0; }}
+/* ---- Liste / Podium Top 3 États (Style "Salaries and incentive" Alignly avec pilules statut) ---- */
+.podium-strip {{
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin: 0 0 1.3rem 0;
+}}
+@media (max-width: 900px) {{
+    .podium-strip {{
+        grid-template-columns: 1fr;
+    }}
+}}
+.podium-item {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: {T['card']};
+    border: 1px solid {T['border']};
+    border-radius: 20px;
+    padding: 12px 16px;
+}}
+.podium-left {{
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}}
+.podium-rank {{
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: .82rem;
+    color: #ffffff;
+    background: {T['petrol']};
+    flex: none;
+}}
+.podium-item:first-child .podium-rank {{
+    background: {T['sage']};
+}}
+.podium-title {{
+    font-weight: 600;
+    font-size: .92rem;
+    color: {T['ink']};
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}}
+.podium-meta {{
+    font-size: .79rem;
+    color: {T['ink2']};
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+}}
+.status-pill {{
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: {T['card_inner']};
+    border: 1px solid {T['border']};
+    color: {T['sage_dark']};
+    font-size: .75rem;
+    font-weight: 600;
+    padding: 4px 11px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex: none;
+}}
+.status-dot {{
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: {T['sage']};
+}}
 
-/* ---- Onglets en pilules + accent de la palette (au lieu du rouge Streamlit) ---- */
-[data-testid="stTab"] {{ border-radius: 999px; padding: 5px 15px !important; margin-right: 6px; transition: background .15s ease; }}
-[data-testid="stTab"]:hover {{ background: {rgba(TONES['blue'], .08)}; }}
-[data-testid="stTab"][aria-selected="true"] {{ background: {rgba(TONES['blue'], .14)}; }}
-[data-testid="stTab"][aria-selected="true"], [data-testid="stTab"][aria-selected="true"] * {{ color: {T['accent']} !important; }}
-[data-testid="stTab"] > div:last-child:empty {{ display: none; }}
-[data-testid="stTab"] p {{ font-size: .94rem; font-weight: 600; }}
-[data-testid="stSelectbox"]:focus-within div {{ border-color: {T['accent']} !important; }}
-[data-testid="stTopNavLink"][aria-current="page"], [data-testid="stTopNavLink"][aria-current="page"] * {{ color: {T['accent']} !important; }}
+/* ---- Note explicative sobre ---- */
+.note {{
+    color: {T['ink2']};
+    font-size: .84rem;
+    background: {T['card_inner']};
+    border: 1px solid {T['border']};
+    border-radius: 14px;
+    padding: 10px 14px;
+    margin: .4rem 0 .8rem 0;
+    line-height: 1.5;
+}}
+.note b {{
+    color: {T['ink']};
+}}
+[data-testid="stDataFrame"] {{
+    border-radius: 16px;
+    overflow: hidden;
+}}
 
-@media (max-width: 640px) {{
-  .block-container {{ padding-left: 1rem; padding-right: 1rem; }}
-  .hero {{ padding: 20px 18px 16px; border-radius: 16px; }}
-  h1 {{ font-size: 1.45rem !important; }}
-  .kpi .val {{ font-size: 1.6rem; }}
+/* ---- Cartes Architecture & Tests Statistiques (Page Méthodologie — Harmonisation Bento) ---- */
+.arch-flow {{
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin: .6rem 0 1.5rem 0;
+    align-items: stretch;
+}}
+@media (max-width: 1050px) {{
+    .arch-flow {{
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    }}
+}}
+.arch-step {{
+    background: {T['card']};
+    border: 1px solid {T['border']};
+    border-radius: 24px;
+    padding: 20px 20px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+}}
+.arch-step-head {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+}}
+.arch-step .step-tag {{
+    font-size: .75rem;
+    font-weight: 600;
+    color: {T['ink2']};
+}}
+.arch-step .step-badge {{
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: {T['card_inner']};
+    color: {T['petrol']};
+    font-size: .78rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}}
+.arch-step:last-child .step-badge {{
+    background: {T['sage']};
+    color: #ffffff;
+}}
+.arch-step .step-title {{
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: {T['ink']};
+    margin: 0 0 8px 0;
+    letter-spacing: -0.01em;
+}}
+.arch-step .step-desc {{
+    font-size: .83rem;
+    color: {T['ink2']};
+    line-height: 1.5;
+    margin: 0;
+}}
+
+.stat-grid {{
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin: .8rem 0 1.4rem 0;
+    align-items: stretch;
+}}
+@media (max-width: 850px) {{
+    .stat-grid {{
+        grid-template-columns: 1fr;
+    }}
+}}
+.stat-card {{
+    background: {T['card']};
+    border: 1px solid {T['border']};
+    border-radius: 24px;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+}}
+.stat-card .stat-top {{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}}
+.stat-card .stat-name {{
+    font-size: .80rem;
+    font-weight: 500;
+    color: {T['ink2']};
+}}
+.stat-card .verdict {{
+    font-size: .73rem;
+    font-weight: 600;
+    padding: 4px 11px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}}
+.verdict.ok {{
+    background: {T['card_inner']};
+    color: {T['sage_dark']};
+    border: 1px solid {T['border']};
+}}
+.verdict.neutral {{
+    background: {T['card_inner']};
+    color: {T['amber_ink']};
+    border: 1px solid {T['border']};
+}}
+.stat-card .stat-q {{
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: {T['ink']};
+    line-height: 1.35;
+}}
+.stat-card .stat-metrics {{
+    font-size: .82rem;
+    font-weight: 600;
+    color: {T['petrol']};
+    font-variant-numeric: tabular-nums;
+    background: {T['card_inner']};
+    padding: 8px 12px;
+    border-radius: 12px;
+    border: 1px solid {T['border']};
+}}
+.stat-card .stat-takeaway {{
+    font-size: .83rem;
+    color: {T['ink2']};
+    line-height: 1.45;
+}}
+
+/* ---- Onglets en pilules Alignly (Sage Green actif, gris doux inactif) ---- */
+[data-testid="stTabs"] [role="tablist"] {{
+    gap: 8px;
+    border-bottom: none !important;
+    padding-bottom: 6px;
+}}
+[data-testid="stTab"] {{
+    background: {T['card']} !important;
+    border-radius: 999px !important;
+    padding: 7px 18px !important;
+    margin-right: 4px !important;
+    border: 1px solid {T['border']} !important;
+    transition: all .16s ease !important;
+}}
+[data-testid="stTab"]:hover {{
+    background: {T['petrol_soft']} !important;
+}}
+[data-testid="stTab"][aria-selected="true"] {{
+    background: {T['sage']} !important;
+    border-color: {T['sage']} !important;
+}}
+[data-testid="stTab"][aria-selected="true"],
+[data-testid="stTab"][aria-selected="true"] * {{
+    color: #ffffff !important;
+}}
+[data-testid="stTab"] > div:last-child:empty {{
+    display: none;
+}}
+[data-testid="stTab"] p {{
+    font-size: .88rem;
+    font-weight: 600;
 }}
 </style>
 """)
+
+
+def bento_header(eyebrow: str, title: str, symbol: str = "›") -> None:
+    """En-tête harmonisé pour chaque carte Bento (style Alignly : sous-titre gris, titre, pastille ronde)."""
+    st.html(
+        f'<div class="bento-head">'
+        f'<div><div class="bento-eyebrow">{eyebrow}</div><div class="bento-title">{title}</div></div>'
+        f'<span class="bento-arrow">{symbol}</span>'
+        f'</div>'
+    )
 
 
 # ==============================================================================
@@ -243,10 +713,10 @@ def money(x) -> str:
 
 def style(fig: go.Figure, height: int, **layout) -> go.Figure:
     base = dict(
-        height=height, font=dict(family=FONT, size=13, color=T["ink"]), separators=", ",
+        height=height, font=dict(family=FONT, size=12, color=T["ink"]), separators=", ",
         paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-        margin=dict(l=8, r=16, t=8, b=8), showlegend=False,
-        hoverlabel=dict(bgcolor=T["surface"], bordercolor=T["axis"], font=dict(family=FONT, size=13, color=T["ink"])),
+        margin=dict(l=6, r=14, t=6, b=6), showlegend=False,
+        hoverlabel=dict(bgcolor=T["card_inner"], bordercolor=T["axis"], font=dict(family=FONT, size=12, color=T["ink"])),
     )
     fig.update_layout(**{**base, **layout})
     fig.update_xaxes(automargin=True, gridcolor=T["grid"], linecolor=T["axis"], zerolinecolor=T["axis"],
@@ -262,15 +732,16 @@ def show(fig: go.Figure, key: str):
 
 
 def hbar(labels, values, texts, hovers, colors, height):
+    color_list = colors if isinstance(colors, list) else [colors] * len(values)
     fig = go.Figure(go.Bar(
-        x=values, y=labels, orientation="h", marker=dict(color=colors, cornerradius=5),
+        x=values, y=labels, orientation="h", marker=dict(color=color_list, cornerradius=8),
         text=texts, textposition="auto", insidetextanchor="end", cliponaxis=False, constraintext="none",
-        insidetextfont=dict(size=12, color=["#ffffff" if c in (T["accent"], TONES["aqua"]) else T["ink"]
-                                            for c in (colors if isinstance(colors, list) else [colors] * len(values))]),
-        outsidetextfont=dict(color=T["ink"], size=12),
+        insidetextfont=dict(size=11.5, color=["#ffffff" if c in (T["petrol"], T["sage"], T["accent"]) else T["ink"]
+                                              for c in color_list]),
+        outsidetextfont=dict(color=T["ink"], size=11.5),
         hovertext=hovers, hoverinfo="text",
     ))
-    style(fig, height, bargap=0.26)
+    style(fig, height, bargap=0.28)
     fig.update_xaxes(showgrid=False, showticklabels=False, range=[0, max(values) * 1.34 if len(values) else 1])
     fig.update_yaxes(autorange="reversed", showgrid=False, ticks="", ticklabelstandoff=6)
     return fig
@@ -405,35 +876,33 @@ def page_overview():
     except Exception:
         df_seg = None
 
-    scope = "Offres LinkedIn <b>Entry level</b> · <b>Full-time</b> aux États-Unis · comptage en offres distinctes"
-    period_chip = "Dataset Kaggle · <b>123 849 offres</b>"
+    scope = "Offres LinkedIn <b>Entry level · Full-time</b> aux États-Unis · comptage en offres distinctes"
+    date_pill = "04/12/2023 – 21/04/2024"
     if df_trend is not None and len(df_trend):
         start = pd.to_datetime(df_trend["semaine"].min())
         end = pd.to_datetime(df_trend["semaine"].max()) + timedelta(days=6)
         recent = df_trend[pd.to_datetime(df_trend["semaine"]) >= end - timedelta(days=27)]["nb_offres_juniors_ft"].sum()
         share_recent = recent / max(df_trend["nb_offres_juniors_ft"].sum(), 1) * 100
-        scope += (f" · publiées du <b>{start:%d/%m/%Y}</b> au <b>{end:%d/%m/%Y}</b>"
-                  f" ({pct(share_recent, 0)} sur les 4 dernières semaines)")
-        period_chip = f"Période : <b>{start:%d/%m/%Y} → {end:%d/%m/%Y}</b>"
+        scope += f" ({pct(share_recent, 0)} publiées sur les 4 dernières semaines)"
+        date_pill = f"{start:%d/%m/%Y} – {end:%d/%m/%Y}"
 
+    # ---- En-tête éditorial façon Alignly ("Portal > Dashboard" + Titre + Pilules à droite) ----
     st.html(
-        '<div class="hero">'
-        '<div class="hero-top">'
-        '<span class="eyebrow"><span class="eyebrow-dot"></span>Data Lakehouse · HDFS 3.5 + Spark 4.2 + Delta Lake 4.4</span>'
-        '<span class="eyebrow-muted">Architecture Médaillon · Couche Gold</span>'
+        '<div class="alignly-header">'
+        '<div>'
+        '<div class="alignly-breadcrumb">Lakehouse HDFS & Delta Lake <span>›</span> <b>Dashboard</b></div>'
+        '<h1 class="alignly-title">Où trouver un premier emploi à temps plein ?</h1>'
+        f'<p class="alignly-sub">{scope}</p>'
         '</div>'
-        f'<h1>Où trouver un premier emploi à temps plein aux États-Unis ?</h1>'
-        f'<p class="scope">{scope}</p>'
-        '<div class="hero-chips">'
-        f'<span class="hero-chip">{period_chip}</span>'
-        '<span class="hero-chip">Périmètre : <b>29 399 offres juniors FT</b></span>'
-        '<span class="hero-chip">Couverture : <b>50 États + Washington, D.C.</b></span>'
-        '<span class="hero-chip">Nomenclature : <b>286 secteurs LinkedIn</b></span>'
+        '<div class="alignly-pills">'
+        f'<span class="pill-gray">📅 {date_pill}</span>'
+        '<span class="pill-gray">50 États + D.C. · 286 secteurs</span>'
+        '<span class="pill-sage">✦ 29 399 offres juniors FT</span>'
         '</div>'
         '</div>'
     )
 
-    # ---- Barre de contrôle interactive (Secteur + Segment K-Means + Métrique + Export CSV) ----
+    # ---- Barre de contrôle Bento (Secteur + Segment K-Means + Métrique + Export CSV) ----
     sector_counts = df_pareto.set_index("industry_name")["nb_offres"]
     sectors = df_pareto.sort_values(["nb_offres", "industry_name"], ascending=[False, True])["industry_name"].tolist()
 
@@ -491,7 +960,6 @@ def page_overview():
     zones = int((known["nb_offres"] > 0).sum())
     zone_denom = len(known) if seg_choice != ALL_SEGMENTS and len(known) else N_ZONES
 
-    # Salaire médian du périmètre sélectionné
     if choice == ALL_SECTORS:
         med_sal = float(known["salaire_median_usd"].dropna().median()) if known["salaire_median_usd"].notna().any() else US_MEDIAN_SALARY_REF
     else:
@@ -500,38 +968,43 @@ def page_overview():
             float(known["salaire_median_usd"].dropna().median()) if known["salaire_median_usd"].notna().any() else float("nan")
         )
     sal_diff_pct = ((med_sal - US_MEDIAN_SALARY_REF) / US_MEDIAN_SALARY_REF * 100) if pd.notna(med_sal) else 0.0
-    sal_badge = "Réf. US" if choice == ALL_SECTORS or pd.isna(med_sal) else f"{'+' if sal_diff_pct >= 0 else ''}{pct(sal_diff_pct, 0)} vs US"
+    sal_badge = "Réf. US" if choice == ALL_SECTORS or pd.isna(med_sal) else f"{'+' if sal_diff_pct >= 0 else ''}{pct(sal_diff_pct, 0)}"
 
-    def kpi(key, label, value_num, display_val, sub, tone, badge_text=""):
-        badge_html = f'<span class="badge">{badge_text}</span>' if badge_text else ""
+    def kpi(key, icon_txt, label, value_num, display_val, sub, badge_text="", variant=""):
+        cls = f"kpi {variant}".strip()
+        b_cls = "badge badge-soft" if variant == "soft-badge" else "badge"
+        badge_html = f'<span class="{b_cls}">{badge_text}</span>' if badge_text else ""
         return (
-            f'<div class="kpi t-{tone}" data-kpi="{key}" data-value="{value_num}">'
-            f'<div class="kpi-head"><div class="lbl"><span class="dot"></span>{label}</div>{badge_html}</div>'
+            f'<div class="{cls}" data-kpi="{key}" data-value="{value_num}">'
+            f'<div class="kpi-top">'
+            f'<div class="kpi-left"><span class="kpi-icon">{icon_txt}</span><span class="lbl">{label}</span></div>'
+            f'{badge_html}</div>'
             f'<div class="val">{display_val}</div>'
             f'<div class="sub">{sub}</div></div>'
         )
 
+    # ---- Grille de 5 cartes KPI strictement alignées (la 5e en Deep Petrol signature Alignly) ----
     st.html(
         '<div class="kpi-grid">'
-        + kpi("total", "Offres juniors", total, fmt(total),
-              "temps plein, offres distinctes" if seg_choice == ALL_SEGMENTS else f"filtrées ({seg_choice.split(' (')[0]})",
-              "blue", "Entry · FT")
-        + kpi("located", "Localisées", located, fmt(located),
+        + kpi("total", "✦", "Offres juniors", total, fmt(total),
+              "Temps plein · offres distinctes" if seg_choice == ALL_SEGMENTS else f"Segment : {seg_choice.split(' (')[0]}",
+              "Entry · FT")
+        + kpi("located", "◎", "Localisées", located, fmt(located),
               f"{pct(located / total * 100 if total else 0)} rattachées à un État US",
-              "aqua", pct(located / total * 100 if total else 0, 0))
-        + kpi("unknown", "Sans État identifié", unknown, fmt(unknown),
+              pct(located / total * 100 if total else 0, 0))
+        + kpi("unknown", "◌", "Sans État", unknown, fmt(unknown),
               f"{pct(unknown / total_sector * 100 if total_sector else 0)} · ex. « United States »",
-              "orange", "Non réparti")
-        + kpi("zones", "Zones couvertes", zones, f"{fmt(zones)} / {zone_denom}",
-              "États actifs (50 États + DC)",
-              "violet", pct(zones / max(zone_denom, 1) * 100, 0))
-        + kpi("salary", "Salaire médian", int(round(med_sal)) if pd.notna(med_sal) else 0, money(med_sal),
-              "médiane annuelle (réf. US : 55 110 $)",
-              "teal", sal_badge)
+              "Isolé NA", "soft-badge")
+        + kpi("zones", "⊞", "Zones actives", zones, f"{fmt(zones)} / {zone_denom}",
+              "États couverts (50 + D.C.)",
+              pct(zones / max(zone_denom, 1) * 100, 0))
+        + kpi("salary", "$", "Salaire médian", int(round(med_sal)) if pd.notna(med_sal) else 0, money(med_sal),
+              "Médiane annuelle (réf. 55 110 $)",
+              sal_badge, "kpi-petrol")
         + "</div>"
     )
 
-    # ---- Podium rapide des 3 premiers États du filtre courant ----
+    # ---- Bandeau Podium des 3 premiers États (Style "Salaries & Incentive" d'Alignly avec pilule "• Leader") ----
     top3 = known[known["nb_offres"] > 0].sort_values(["nb_offres", "state_name"], ascending=[False, True]).head(3)
     if len(top3):
         podium_items = []
@@ -539,19 +1012,25 @@ def page_overview():
             share_s = pct(r.nb_offres / located * 100 if located else 0)
             podium_items.append(
                 f'<div class="podium-item">'
-                f'<div class="podium-rank">#{idx}</div>'
-                f'<div class="podium-body">'
+                f'<div class="podium-left">'
+                f'<div class="podium-rank">0{idx}</div>'
+                f'<div>'
                 f'<div class="podium-title">{r.state_name} ({r.state_code})</div>'
-                f'<div class="podium-meta"><b>{fmt(r.nb_offres)} offres</b> ({share_s}) · Médiane : <b>{money(r.salaire_median_usd)}</b></div>'
+                f'<div class="podium-meta">{fmt(r.nb_offres)} offres · Médiane {money(r.salaire_median_usd)}</div>'
                 f'</div></div>'
+                f'<span class="status-pill"><span class="status-dot"></span>{share_s}</span>'
+                f'</div>'
             )
         st.html('<div class="podium-strip">' + "".join(podium_items) + "</div>")
 
-    # ---- Carte + classement des États ----
+    # ---- Carte + classement des États (Cartes Bento jumelles) ----
     by_salary = map_metric == "Salaire médian ($/an)"
-    col_map, col_rank = st.columns([3, 2], gap="large")
+    col_map, col_rank = st.columns([3, 2], gap="medium")
     with col_map, st.container(border=True, key="card_map"):
-        st.subheader("Répartition par État" if not by_salary else "Salaire médian junior par État ($/an)")
+        bento_header(
+            "Cartographie nationale · 50 États + D.C.",
+            "Répartition par État" if not by_salary else "Salaire médian junior par État ($/an)",
+        )
         z_vals = known["salaire_median_usd"] if by_salary else known["nb_offres"]
         cbar_title = "Salaire ($)" if by_salary else "Offres"
         hover = [
@@ -563,32 +1042,32 @@ def page_overview():
         fig = go.Figure(go.Choropleth(
             locations=known["state_code"], z=z_vals, locationmode="USA-states",
             colorscale=[[i / (len(T["seq"]) - 1), c] for i, c in enumerate(T["seq"])],
-            marker_line_color=T["surface"], marker_line_width=1.1, hovertext=hover, hoverinfo="text",
-            colorbar=dict(title=dict(text=cbar_title, font=dict(color=T["ink2"], size=12)), thickness=11, len=0.72,
+            marker_line_color=T["card"], marker_line_width=1.2, hovertext=hover, hoverinfo="text",
+            colorbar=dict(title=dict(text=cbar_title, font=dict(color=T["ink2"], size=11)), thickness=10, len=0.70,
                           outlinewidth=0, tickfont=dict(color=T["ink2"], size=11), x=1.0),
         ))
-        style(fig, 470, geo=dict(scope="usa", bgcolor="rgba(0,0,0,0)", showlakes=False, landcolor=T["land"],
-                                 subunitcolor=T["surface"], showland=True))
+        style(fig, 460, geo=dict(scope="usa", bgcolor="rgba(0,0,0,0)", showlakes=False, landcolor=T["land"],
+                                 subunitcolor=T["card"], showland=True))
         fig.update_layout(dragmode=False)
         show(fig, "map")
-        st.caption("Gris : aucune donnée pour l'État dans le filtre actif. Survolez un État pour inspecter volume, part (%) et salaire médian.")
+        st.caption("Survolez un État pour inspecter son volume d'offres, sa part nationale (%) et son salaire médian.")
         sql_box(SQL_MAP, "map")
 
     with col_rank, st.container(border=True, key="card_rank"):
         if by_salary:
-            st.subheader("Top 12 des États (par salaire médian)")
+            bento_header("Classement salarial · Médiane annuelle", "Top 12 des États")
             top = known[known["salaire_median_usd"].notna()].sort_values(
                 ["salaire_median_usd", "nb_offres"], ascending=[False, False]
             ).head(12)
             bar_vals = top["salaire_median_usd"].tolist()
             bar_texts = [f"{money(r.salaire_median_usd)} · {fmt(r.nb_offres)} off." for r in top.itertuples()]
-            bar_color = TONES["aqua"]
+            bar_colors = [T["sage"] if i == 0 else T["petrol"] for i in range(len(top))]
         else:
-            st.subheader("Top 12 des États (par volume d'offres)")
+            bento_header("Classement volumétrique · Offres localisées", "Top 12 des États")
             top = known.sort_values(["nb_offres", "state_name"], ascending=[False, True]).head(12)
             bar_vals = top["nb_offres"].tolist()
             bar_texts = [f"{fmt(v)} · {pct(v / located * 100 if located else 0)}" for v in top["nb_offres"]]
-            bar_color = T["accent"]
+            bar_colors = [T["sage"] if i == 0 else T["petrol"] for i in range(len(top))]
 
         fig = hbar(
             top["state_name"].tolist(),
@@ -597,22 +1076,26 @@ def page_overview():
             [f"<b>{r.state_name}</b><br>{fmt(r.nb_offres)} offres ({pct(r.nb_offres / located * 100 if located else 0)})"
              f"<br>Salaire médian : {money(r.salaire_median_usd)}"
              for r in top.itertuples()],
-            bar_color,
-            470,
+            bar_colors,
+            460,
         )
         show(fig, "states")
-        st.caption("Part (%) calculée sur les offres localisées du filtre courant.")
+        st.caption("Le leader est mis en avant en vert sauge. Part (%) rapportée aux offres localisées du filtre actif.")
         sql_box(SQL_TOP_STATES, "states")
 
     # ==========================================================================
-    st.header("Concentration sectorielle & spécialisation des États")
-    col_sec, col_dom = st.columns([1, 1], gap="large")
+    st.header("Secteurs d'activité & spécialisation des États")
+    col_sec, col_dom = st.columns([1, 1], gap="medium")
     with col_sec, st.container(border=True, key="card_sectors"):
-        st.subheader("Les 15 secteurs qui recrutent le plus de juniors")
+        bento_header("Analyse de Pareto · 286 secteurs LinkedIn", "Les 15 secteurs qui recrutent le plus")
         top_s = df_pareto.sort_values(["rang", "industry_name"]).head(15)
         if choice != ALL_SECTORS and choice not in top_s["industry_name"].values:
             top_s = pd.concat([top_s, df_pareto[df_pareto["industry_name"] == choice]])
-        colors = [T["accent"] if choice in (ALL_SECTORS, s) else T["muted"] for s in top_s["industry_name"]]
+        colors = [
+            T["sage"] if (choice != ALL_SECTORS and s == choice) or (choice == ALL_SECTORS and idx == 0)
+            else (T["petrol"] if choice == ALL_SECTORS else T["muted"])
+            for idx, s in enumerate(top_s["industry_name"])
+        ]
         fig = hbar(
             top_s["industry_name"].tolist(),
             top_s["nb_offres"].tolist(),
@@ -623,19 +1106,19 @@ def page_overview():
              f"<br>Présent dans {r.nb_etats} États · Salaire médian : <b>{money(r.salaire_median_usd)}</b>"
              for r in top_s.itertuples()],
             colors,
-            560,
+            540,
         )
         show(fig, "sectors")
         n_80 = int((df_pareto["pareto_cumul_pct"] <= 80).sum()) + 1
         st.html(
-            f'<p class="note"><b>Loi de Pareto (80/20) :</b> seulement <b>{n_80} secteurs sur {len(df_pareto)}</b> '
-            f'concentrent 80 % des affectations offre-secteur. Une offre pouvant relever de <b>jusqu\'à 3 secteurs</b>, '
-            'les parts individuelles se recouvrent ; « Tous secteurs » déduplique chaque offre (`COUNT(DISTINCT job_id)`).</p>'
+            f'<p class="note"><b>Concentration de Pareto (80/20) :</b> <b>{n_80} secteurs sur {len(df_pareto)}</b> '
+            f'totalisent 80 % des affectations. Une offre pouvant relever de <b>jusqu\'à 3 secteurs</b>, '
+            'les parts individuelles se recouvrent ; « Tous secteurs » compte chaque offre une seule fois.</p>'
         )
         sql_box(SQL_PARETO, "pareto")
 
     with col_dom, st.container(border=True, key="card_dominant"):
-        st.subheader("Secteur n°1 (dominant) par État")
+        bento_header("Spécialisation territoriale · Rang #1 par État", "Secteur dominant par État")
         dom = df_map[(df_map["rang_secteur_dans_etat"] == 1) & (df_map["state_code"] != "NA")].copy()
         tot_state = df_map[(df_map["industry_name"] == ALL_SECTORS)][["state_code", "nb_offres", "salaire_median_usd"]].rename(
             columns={"nb_offres": "total_etat", "salaire_median_usd": "salaire_etat"}
@@ -645,7 +1128,7 @@ def page_overview():
         search_q = st.text_input(
             "Filtrer un État ou un secteur dominant",
             value="",
-            placeholder="Ex. Texas, California, Hospitals, Retail…",
+            placeholder="🔍 Rechercher un État ou un secteur (ex. Texas, California, Hospitals, Retail)…",
             key="dom_search",
             label_visibility="collapsed",
         )
@@ -660,7 +1143,7 @@ def page_overview():
             ["state_name", "industry_name", "nb_offres", "part", "total_etat", "salaire_etat"]
         ]
         st.dataframe(
-            table, hide_index=True, width="stretch", height=510,
+            table, hide_index=True, width="stretch", height=500,
             column_config={
                 "state_name": st.column_config.TextColumn("État", width=110),
                 "industry_name": st.column_config.TextColumn("Secteur dominant (#1)", width=175),
@@ -674,56 +1157,57 @@ def page_overview():
                                                               help="Salaire annuel médian junior de l'État"),
             },
         )
-        st.caption("Trié par volume total d'offres juniors de l'État. Utilisez le champ ci-dessus pour filtrer instantanément.")
+        st.caption("Trié par volume total d'offres juniors de l'État. Cliquez sur un en-tête de colonne pour trier.")
         sql_box(SQL_DOMINANT, "dominant")
 
     # ==========================================================================
-    st.header("Analyses complémentaires (Dynamique, Qualité & Clustering K-Means)")
+    st.header("Analyses complémentaires")
     tab_trend, tab_quality, tab_seg = st.tabs([
-        "Tendance hebdomadaire (LAG & Moyenne glissante)",
-        "Fiabilité du rattachement géographique",
-        "Segmentation K-Means des États (k = 4)",
+        "Tendance hebdomadaire",
+        "Fiabilité du rattachement",
+        "Segmentation des États (K-Means)",
     ])
     with tab_trend:
         if df_trend is None:
             st.info("Table Gold de tendance absente (J3 §3).")
         else:
-            d = df_trend.copy()
-            d["semaine"] = pd.to_datetime(d["semaine"])
-            fig = go.Figure()
-            fig.add_trace(go.Bar(
-                x=d["semaine"], y=d["nb_offres_juniors_ft"], name="Offres juniors (hebdo)",
-                marker=dict(color=T["accent"], cornerradius=4, opacity=0.85),
-                hovertext=[
-                    f"<b>Semaine du {r.semaine:%d/%m/%Y}</b><br>"
-                    f"Offres juniors FT : <b>{fmt(r.nb_offres_juniors_ft)}</b><br>"
-                    f"Moyenne glissante 3 sem. : <b>{fmt(r.moyenne_glissante_3s)}</b><br>"
-                    f"Part parmi le temps plein : <b>{pct(r.part_juniors_pct)}</b>"
-                    for r in d.itertuples()
-                ],
-                hoverinfo="text",
-            ))
-            if "moyenne_glissante_3s" in d.columns:
-                fig.add_trace(go.Scatter(
-                    x=d["semaine"], y=d["moyenne_glissante_3s"], name="Moyenne glissante (3 sem.)",
-                    mode="lines+markers",
-                    line=dict(color=TONES["aqua"], width=2.8),
-                    marker=dict(size=6, color=TONES["aqua"]),
-                    hoverinfo="skip",
+            with st.container(border=True, key="card_trend"):
+                bento_header("Dynamique temporelle · LAG & Moyenne glissante 3 semaines", "Publications hebdomadaires d'offres juniors")
+                d = df_trend.copy()
+                d["semaine"] = pd.to_datetime(d["semaine"])
+                fig = go.Figure()
+                fig.add_trace(go.Bar(
+                    x=d["semaine"], y=d["nb_offres_juniors_ft"], name="Offres juniors (hebdo)",
+                    marker=dict(color=T["petrol"], cornerradius=6),
+                    hovertext=[
+                        f"<b>Semaine du {r.semaine:%d/%m/%Y}</b><br>"
+                        f"Offres juniors FT : <b>{fmt(r.nb_offres_juniors_ft)}</b><br>"
+                        f"Moyenne glissante 3 sem. : <b>{fmt(r.moyenne_glissante_3s)}</b><br>"
+                        f"Part parmi le temps plein : <b>{pct(r.part_juniors_pct)}</b>"
+                        for r in d.itertuples()
+                    ],
+                    hoverinfo="text",
                 ))
-            style(fig, 350, bargap=0.25, showlegend=True,
-                  legend=dict(orientation="h", y=1.11, x=0, font=dict(color=T["ink"], size=12)))
-            fig.update_xaxes(showgrid=False, tickformat="%d/%m/%y", title_text="Semaine de publication")
-            fig.update_yaxes(title_text="Offres juniors", tickfont=dict(color=T["ink2"]))
-            show(fig, "trend")
-            last = d.iloc[-1]
-            st.html(
-                f'<p class="note">Le dataset est un <b>instantané de collecte</b> : les offres se concentrent sur les dernières semaines '
-                f'(semaine du <b>{last.semaine:%d/%m/%Y}</b> : <b>{fmt(last.nb_offres_juniors_ft)} offres</b>). '
-                f'En revanche, la part des juniors parmi les offres à temps plein reste stable autour de '
-                f'<b>{pct(d.tail(4)["part_juniors_pct"].mean(), 1)}</b>.</p>'
-            )
-            sql_box(SQL_TREND, "trend")
+                if "moyenne_glissante_3s" in d.columns:
+                    fig.add_trace(go.Scatter(
+                        x=d["semaine"], y=d["moyenne_glissante_3s"], name="Moyenne glissante (3 sem.)",
+                        mode="lines+markers",
+                        line=dict(color=T["sage"], width=3),
+                        marker=dict(size=7, color=T["sage"]),
+                        hoverinfo="skip",
+                    ))
+                style(fig, 340, bargap=0.28, showlegend=True,
+                      legend=dict(orientation="h", y=1.12, x=0, font=dict(color=T["ink"], size=12)))
+                fig.update_xaxes(showgrid=False, tickformat="%d/%m/%y", title_text="Semaine de publication")
+                fig.update_yaxes(title_text="Offres juniors", tickfont=dict(color=T["ink2"]))
+                show(fig, "trend")
+                last = d.iloc[-1]
+                st.html(
+                    f'<p class="note">Le dataset est un <b>instantané</b> : les offres se concentrent sur les dernières semaines '
+                    f'collectées (semaine du <b>{last.semaine:%d/%m/%Y}</b> : <b>{fmt(last.nb_offres_juniors_ft)} offres</b>). '
+                    f'La part des juniors reste stable autour de <b>{pct(d.tail(4)["part_juniors_pct"].mean(), 0)}</b> des offres à temps plein.</p>'
+                )
+                sql_box(SQL_TREND, "trend")
 
     with tab_quality:
         try:
@@ -737,22 +1221,23 @@ def page_overview():
                 "location_code": "1. Suffixe « Ville, ST » dans la localisation",
                 "location_name": "2. Nom complet d'État dans la localisation",
                 "fips": "3. Préfixe du code comté FIPS",
-                "non_identifie": "4. Non identifié (« United States », sans FIPS)",
+                "non_identifie": "4. Non identifié (« United States »)",
             }
             by_src = q.groupby("state_source", as_index=False)["nb_offres"].sum()
             by_src["ordre"] = by_src["state_source"].map({k: i for i, k in enumerate(labels)})
             by_src = by_src.sort_values("ordre")
             tot = by_src["nb_offres"].sum()
-            colq, colm = st.columns([3, 2], gap="large")
+            colq, colm = st.columns([3, 2], gap="medium")
             with colq, st.container(border=True, key="card_quality"):
-                st.subheader("Méthode de rattachement à un État")
+                bento_header("Traçabilité de la règle d'extraction · state_source", "Méthode de rattachement à un État")
                 fig = hbar(
                     [labels.get(s, s) for s in by_src["state_source"]],
                     by_src["nb_offres"].tolist(),
                     [f"{fmt(v)} · {pct(v / tot * 100)}" for v in by_src["nb_offres"]],
                     [f"<b>{labels.get(s, s)}</b><br>{fmt(v)} offres ({pct(v / tot * 100)})"
                      for s, v in zip(by_src["state_source"], by_src["nb_offres"])],
-                    [T["muted"] if s == "non_identifie" else T["accent"] for s in by_src["state_source"]],
+                    [T["muted"] if s == "non_identifie" else (T["sage"] if s == "location_code" else T["petrol"])
+                     for s in by_src["state_source"]],
                     240,
                 )
                 show(fig, "quality")
@@ -760,18 +1245,17 @@ def page_overview():
             with colm:
                 comp = int(q[q["state_check"] != "non_comparable"]["nb_offres"].sum())
                 conc = int(q[q["state_check"] == "concordant"]["nb_offres"].sum())
-                st.subheader("Audit de concordance FIPS")
                 st.html(
-                    '<div class="kpi-grid">'
-                    f'<div class="kpi t-aqua" data-kpi="concordance">'
-                    f'<div class="kpi-head"><div class="lbl"><span class="dot"></span>Localisation = FIPS</div>'
-                    f'<span class="badge">Audit J2/J3</span></div>'
-                    f'<div class="val">{pct(conc / comp * 100 if comp else 0, 0)}</div>'
-                    f'<div class="sub">{fmt(conc)} offres concordantes sur {fmt(comp)} comparables</div></div></div>'
+                    f'<div class="kpi kpi-petrol" data-kpi="concordance" style="min-height: 220px;">'
+                    f'<div class="kpi-top">'
+                    f'<div class="kpi-left"><span class="kpi-icon">✓</span><span class="lbl">Audit croisé Localisation = FIPS</span></div>'
+                    f'<span class="badge">Concordant</span></div>'
+                    f'<div class="val" style="font-size: 2.8rem;">{pct(conc / comp * 100 if comp else 0, 0)}</div>'
+                    f'<div class="sub">{fmt(conc)} offres concordantes sur {fmt(comp)} comparables</div></div>'
                 )
                 st.html(
-                    '<p class="note">Lorsque la localisation textuelle et le code comté FIPS sont tous deux présents, '
-                    'ils désignent le <b>même État dans 100 % des cas</b>, validant la fiabilité de l\'extraction.</p>'
+                    '<p class="note">Lorsque la localisation textuelle et le code comté FIPS sont tous deux renseignés, '
+                    'ils désignent le <b>même État dans 100 % des cas</b>.</p>'
                 )
 
     with tab_seg:
@@ -782,9 +1266,9 @@ def page_overview():
             seg["ordre"] = seg["segment"].map(lambda s: next((i for i, p in enumerate(seg_order) if s.startswith(p)), 9))
             names = seg.sort_values("ordre")["segment"].drop_duplicates().tolist()
 
-            col_smap, col_sscat = st.columns([3, 2], gap="large")
+            col_smap, col_sscat = st.columns([3, 2], gap="medium")
             with col_smap, st.container(border=True, key="card_seg_map"):
-                st.subheader("Carte des 4 clusters d'États (K-Means)")
+                bento_header("Clustering non supervisé · StandardScaler + K-Means (k = 4)", "Typologie des 51 marchés juniors")
                 fig = go.Figure()
                 for i, name in enumerate(names):
                     part = seg[seg["segment"] == name]
@@ -792,7 +1276,7 @@ def page_overview():
                     fig.add_trace(go.Choropleth(
                         locations=part["state_code"], z=[i] * len(part), locationmode="USA-states", name=name,
                         colorscale=[[0, color], [1, color]], showscale=False, showlegend=True,
-                        marker_line_color=T["surface"], marker_line_width=1.1, hoverinfo="text",
+                        marker_line_color=T["card"], marker_line_width=1.2, hoverinfo="text",
                         hovertext=[
                             f"<b>{r.state_name} ({r.state_code})</b><br>{name}<br>"
                             f"{fmt(r.nb_offres_juniors_ft)} offres juniors · {pct(r.part_juniors_ft_pct)} du temps plein"
@@ -801,13 +1285,13 @@ def page_overview():
                         ],
                     ))
                 style(fig, 420, geo=dict(scope="usa", bgcolor="rgba(0,0,0,0)", showlakes=False, landcolor=T["land"],
-                                         subunitcolor=T["surface"]),
+                                         subunitcolor=T["card"]),
                       showlegend=True, legend=dict(orientation="h", y=-0.03, x=0, font=dict(color=T["ink"], size=11)))
                 fig.update_layout(dragmode=False)
                 show(fig, "segments")
 
             with col_sscat, st.container(border=True, key="card_seg_scatter"):
-                st.subheader("Volume vs Salaire médian par État")
+                bento_header("Corrélation de Spearman : ρ = 0,20 (p = 0,20)", "Volume vs Salaire médian par État")
                 fig_sc = go.Figure()
                 for i, name in enumerate(names):
                     part = seg[seg["segment"] == name]
@@ -821,7 +1305,7 @@ def page_overview():
                         text=part["state_code"],
                         textposition="top center",
                         textfont=dict(size=10, color=T["ink2"]),
-                        marker=dict(size=11, color=color, opacity=0.88, line=dict(width=1, color=T["surface"])),
+                        marker=dict(size=11, color=color, opacity=0.9, line=dict(width=1, color=T["card_inner"])),
                         hovertext=[
                             f"<b>{r.state_name} ({r.state_code})</b><br>{name}<br>"
                             f"Offres juniors : <b>{fmt(r.nb_offres_juniors_ft)}</b><br>"
@@ -864,35 +1348,43 @@ def page_overview():
 # ==============================================================================
 def page_method():
     st.html(
-        '<div class="hero">'
-        '<div class="hero-top">'
-        '<span class="eyebrow"><span class="eyebrow-dot"></span>Soutenance & Audit Technique</span>'
-        '<span class="eyebrow-muted">Jours 1 → 4 · HDFS · PySpark · Delta Lake · SciPy</span>'
-        '</div>'
-        '<h1>Méthodologie, Rigueur Statistique & Architecture Lakehouse</h1>'
-        '<p class="scope">Traçabilité complète du pipeline Médaillon (Bronze → Silver → Gold), des requêtes Spark SQL '
+        '<div class="alignly-header">'
+        '<div>'
+        '<div class="alignly-breadcrumb">Lakehouse HDFS & Delta Lake <span>›</span> <b>Méthodologie</b></div>'
+        '<h1 class="alignly-title">Architecture Médaillon & Rigueur Statistique</h1>'
+        '<p class="alignly-sub">Traçabilité complète du pipeline distribué (Bronze → Silver → Gold), des requêtes Spark SQL '
         'et des 4 tests d\'hypothèses non-paramétriques.</p>'
+        '</div>'
+        '<div class="alignly-pills">'
+        '<span class="pill-gray">HDFS 3.5 · Blocs 16 Mo (Répl. 2)</span>'
+        '<span class="pill-gray">PySpark 4.2 · Delta Lake 4.4</span>'
+        '<span class="pill-sage">✦ 5 tables Gold actives</span>'
+        '</div>'
         '</div>'
     )
 
     st.html(
         '<div class="arch-flow">'
-        '<div class="arch-step"><div class="step-tag">Jour 1 · Couche Bronze</div>'
-        '<div class="step-title">HDFS & Ingestion Brut Delta</div>'
-        '<p class="step-desc">Blocs HDFS de 16 Mo (réplication 2 sur 3 DataNodes). Lecture CSV <code>multiLine=true</code> '
-        'préservant les <b>123 849 offres</b> sans cassure de lignes + colonnes de lignage.</p></div>'
-        '<div class="arch-step"><div class="step-tag">Jour 2 · Couche Silver</div>'
+        '<div class="arch-step">'
+        '<div><div class="arch-step-head"><span class="step-tag">Jour 1 · Couche Bronze</span><span class="step-badge">01</span></div>'
+        '<div class="step-title">HDFS & Ingestion Delta</div>'
+        '<p class="step-desc">Découpage en blocs HDFS de 16 Mo sur 3 DataNodes. Lecture CSV <code>multiLine=true</code> '
+        'préservant les <b>123 849 offres</b> sans cassure de lignes + colonnes de lignage.</p></div></div>'
+        '<div class="arch-step">'
+        '<div><div class="arch-step-head"><span class="step-tag">Jour 2 · Couche Silver</span><span class="step-badge">02</span></div>'
         '<div class="step-title">Jointures Broadcast & ACID</div>'
         '<p class="step-desc">Dédoublonnage, typage fort, <code>BroadcastHashJoin</code> sans explosion N-à-M, '
-        'résolution d\'État en 3 niveaux (100 % concordant FIPS), <code>MERGE INTO</code> et Time Travel.</p></div>'
-        '<div class="arch-step"><div class="step-tag">Jour 3 · Couche Gold</div>'
-        '<div class="step-title">Spark SQL Avancé &OPTIMIZE</div>'
+        'résolution d\'État en 3 niveaux (100 % concordant FIPS), <code>MERGE INTO</code> et Time Travel.</p></div></div>'
+        '<div class="arch-step">'
+        '<div><div class="arch-step-head"><span class="step-tag">Jour 3 · Couche Gold</span><span class="step-badge">03</span></div>'
+        '<div class="step-title">Spark SQL Avancé & OPTIMIZE</div>'
         '<p class="step-desc">Fenêtrage SQL (<code>DENSE_RANK</code>, Pareto cumulé, <code>ROW_NUMBER</code>, <code>LAG</code>, '
-        'moyenne glissante) et indicateurs robustes (<code>PERCENTILE_APPROX</code> médiane & IQR).</p></div>'
-        '<div class="arch-step"><div class="step-tag">Jour 4 · SciPy & Streamlit</div>'
-        '<div class="step-title">Tests d\'Hypothèses & K-Means</div>'
+        'moyenne glissante) et indicateurs robustes (<code>PERCENTILE_APPROX</code> médiane & IQR).</p></div></div>'
+        '<div class="arch-step">'
+        '<div><div class="arch-step-head"><span class="step-tag">Jour 4 · SciPy & Streamlit</span><span class="step-badge">04</span></div>'
+        '<div class="step-title">Tests Statistiques & K-Means</div>'
         '<p class="step-desc">Kruskal-Wallis, χ², Mann-Whitney U, Spearman et clustering K-Means (<code>log1p</code> + '
-        '<code>StandardScaler</code>, k=4) exposés à faible latence.</p></div>'
+        '<code>StandardScaler</code>, k = 4) exposés à faible latence.</p></div></div>'
         '</div>'
     )
 
@@ -903,7 +1395,9 @@ def page_method():
         "État des tables HDFS & Delta Lake",
     ])
     with t_def:
-        st.markdown("""
+        with st.container(border=True, key="card_meth_def"):
+            bento_header("Règles métier & Nettoyage", "Définitions et périmètre d'analyse")
+            st.markdown("""
 **Périmètre métier** — `formatted_experience_level = 'Entry level'` **et** `formatted_work_type = 'Full-time'`
 (dataset Kaggle `arshkon/linkedin-job-postings`, 123 849 offres distinctes au total, dont **29 399 offres juniors à temps plein**). Comptage systématique en **offres distinctes** (`COUNT(DISTINCT job_id)`).
 
@@ -919,52 +1413,54 @@ Une offre multi-secteurs est comptée dans chacun de ses secteurs ; la vue globa
 **Isolation du test ACID** — l'offre synthétique `job_id = 9999999999` insérée par le test `MERGE INTO` (J2 §3.2) est exclue via la lecture par *Time Travel* (`versionAsOf = 0`) et filtrage explicite.
 """)
     with t_sql:
-        for title, sql in [
-            ("1. Carte choroplèthe et KPI par État × Secteur", SQL_MAP),
-            ("2. Classement des secteurs et courbe de Pareto", SQL_PARETO),
-            ("3. Secteur dominant (#1) par État", SQL_DOMINANT),
-            ("4. Tendance hebdomadaire (LAG & moyenne glissante 3 semaines)", SQL_TREND),
-            ("5. Audit de fiabilité et concordance FIPS", SQL_QUALITY),
-            ("6. Préparation de la segmentation K-Means des États", SQL_SEGMENTS),
-        ]:
-            st.markdown(f"**{title}**")
-            st.code(sql, language="sql")
+        with st.container(border=True, key="card_meth_sql"):
+            bento_header("Couche Gold · Spark SQL 4.2", "Catalogue des requêtes SQL des tables Gold")
+            for title, sql in [
+                ("1. Carte choroplèthe et KPI par État × Secteur", SQL_MAP),
+                ("2. Classement des secteurs et courbe de Pareto", SQL_PARETO),
+                ("3. Secteur dominant (#1) par État", SQL_DOMINANT),
+                ("4. Tendance hebdomadaire (LAG & moyenne glissante 3 semaines)", SQL_TREND),
+                ("5. Audit de fiabilité et concordance FIPS", SQL_QUALITY),
+                ("6. Préparation de la segmentation K-Means des États", SQL_SEGMENTS),
+            ]:
+                st.markdown(f"**{title}**")
+                st.code(sql, language="sql")
     with t_stats:
         st.html(
             '<div class="stat-grid">'
             '<div class="stat-card">'
-            '<div class="stat-top"><span class="stat-name">1. Test de Kruskal-Wallis</span>'
-            '<span class="verdict ok">H₀ rejetée · Effet modéré</span></div>'
+            '<div class="stat-top"><span class="stat-name">Test #1 · Kruskal-Wallis</span>'
+            '<span class="verdict ok"><span class="status-dot"></span>H₀ rejetée · Effet modéré</span></div>'
             '<div class="stat-q">Le salaire annuel junior varie-t-il selon le secteur (Top 5) ?</div>'
             '<div class="stat-metrics">H = 373,3 · p ≈ 1,6×10⁻⁷⁹ · ε² = 0,13</div>'
             '<div class="stat-takeaway">Écart significatif entre secteurs (ex. Retail vs IT/Hospitals), justifiant la comparaison des médianes sectorielles.</div>'
             '</div>'
             '<div class="stat-card">'
-            '<div class="stat-top"><span class="stat-name">2. Test du χ² d\'indépendance</span>'
-            '<span class="verdict ok">H₀ rejetée · Effet très faible</span></div>'
+            '<div class="stat-top"><span class="stat-name">Test #2 · χ² d\'indépendance</span>'
+            '<span class="verdict ok"><span class="status-dot"></span>H₀ rejetée · Effet très faible</span></div>'
             '<div class="stat-q">La part d\'offres juniors dépend-elle de la grande région US ?</div>'
             '<div class="stat-metrics">χ² = 142,6 (ddl = 3) · p ≈ 10⁻³⁰ · V de Cramér = 0,04</div>'
             '<div class="stat-takeaway">Dépendance statistiquement détectable grâce au grand échantillon, mais quasi uniforme en pratique (29 % à 34 %).</div>'
             '</div>'
             '<div class="stat-card">'
-            '<div class="stat-top"><span class="stat-name">3. Test de Mann-Whitney U</span>'
-            '<span class="verdict ok">H₀ rejetée · Effet moyen</span></div>'
+            '<div class="stat-top"><span class="stat-name">Test #3 · Mann-Whitney U</span>'
+            '<span class="verdict ok"><span class="status-dot"></span>H₀ rejetée · Effet moyen</span></div>'
             '<div class="stat-q">Le télétravail rémunère-t-il mieux les profils juniors ?</div>'
             '<div class="stat-metrics">Médiane Remote : 79 500 $ vs Sur site : 54 080 $ · p ≈ 4,7×10⁻⁴³ · |r| = 0,37</div>'
             '<div class="stat-takeaway">Les offres juniors éligibles au télétravail (concentrées dans la Tech/Finance) offrent +47 % sur la médiane salariale.</div>'
             '</div>'
             '<div class="stat-card">'
-            '<div class="stat-top"><span class="stat-name">4. Corrélation de Spearman</span>'
-            '<span class="verdict neutral">H₀ non rejetée (p = 0,20)</span></div>'
+            '<div class="stat-top"><span class="stat-name">Test #4 · Corrélation de Spearman</span>'
+            '<span class="verdict neutral">● H₀ non rejetée (p = 0,20)</span></div>'
             '<div class="stat-q">Les États ayant le plus d\'offres juniors paient-ils mieux ?</div>'
             '<div class="stat-metrics">ρ = +0,20 · p = 0,20 (sur 44 États ayant ≥ 20 salaires)</div>'
             '<div class="stat-takeaway">Absence de lien monotone significatif : un grand volume d\'offres (ex. Texas, Floride) n\'implique pas un salaire médian supérieur.</div>'
             '</div>'
             '</div>'
         )
-        st.markdown("""
-**Pourquoi la Médiane (`PERCENTILE_APPROX`) et l'IQR plutôt que la Moyenne ? (J3 §1)**
-
+        with st.container(border=True, key="card_meth_skew"):
+            bento_header("Justification des estimateurs robustes · Jour 3 §1", "Asymétrie (Skewness) : Médiane & IQR vs Moyenne")
+            st.markdown("""
 | Variable analysée | Effectif ($n$) | Skewness | Moyenne | Médiane (P50) | Conclusion statistique |
 |---|---|---|---|---|---|
 | **Offres juniors par État** | 51 zones | **+2,07** | 546 offres | **344 offres** | Forte asymétrie droite tirée par TX, CA, FL, NY |
@@ -972,24 +1468,20 @@ Une offre multi-secteurs est comptée dans chacun de ses secteurs ; la vue globa
 | **Salaire annuel junior ($)** | 7 197 offres | **+2,54** | 67 594 $ | **55 110 $** | Moyenne gonflée de +22,6 % par la queue haute |
 """)
     with t_arch:
-        st.markdown("""
-**Architecture Médaillon distribuée sur HDFS** — `1 NameNode` + `3 DataNodes`, `dfs.blocksize = 16 Mo`, `dfs.replication = 2`.
-- **Couche Bronze (`/lakehouse/bronze/`)** : 6 tables Delta (`postings`, `companies`, `salaries`, `job_skills`, `job_industries`, `industries`) ingérées avec `multiLine=true` et contrôle automatique d'intégrité des clés.
-- **Couche Silver (`/lakehouse/silver/`)** : `linkedin_jobs_enriched` (123 849 offres, jointures `BroadcastHashJoin`, tests ACID `_delta_log`, *Schema Enforcement*, `MERGE INTO`, *Time Travel*) et `linkedin_jobs_state_industry` (212 315 lignes offre × secteur).
-- **Couche Gold (`/lakehouse/gold/`)** : 5 tables Delta pré-agrégées et compactées (`OPTIMIZE`), **seules sources lues par ce dashboard Streamlit**.
-""")
-        try:
-            st.dataframe(delta_details(), hide_index=True, width="stretch", column_config={
-                "Taille (Ko)": st.column_config.NumberColumn(format="%.1f"),
-                "Dernière écriture": st.column_config.DatetimeColumn(format="DD/MM/YYYY HH:mm"),
-            })
-            st.caption("Métadonnées interrogées en direct via `DESCRIBE DETAIL` et `DESCRIBE HISTORY` sur `/lakehouse/gold/*`.")
-        except Exception as exc:
-            st.info(f"Détails Delta indisponibles ({exc.__class__.__name__}).")
+        with st.container(border=True, key="card_meth_arch"):
+            bento_header("Inspection en direct sur HDFS · DESCRIBE DETAIL", "Inventaire des tables Delta Lake de la couche Gold")
+            try:
+                st.dataframe(delta_details(), hide_index=True, width="stretch", column_config={
+                    "Taille (Ko)": st.column_config.NumberColumn(format="%.1f"),
+                    "Dernière écriture": st.column_config.DatetimeColumn(format="DD/MM/YYYY HH:mm"),
+                })
+                st.caption("Métadonnées interrogées en direct via `DESCRIBE DETAIL` et `DESCRIBE HISTORY` sur `/lakehouse/gold/*`.")
+            except Exception as exc:
+                st.info(f"Détails Delta indisponibles ({exc.__class__.__name__}).")
 
 
 nav = st.navigation(
-    [st.Page(page_overview, title="Vue d'ensemble", icon=":material/map:", default=True),
+    [st.Page(page_overview, title="Dashboard", icon=":material/space_dashboard:", default=True),
      st.Page(page_method, title="Méthodologie", icon=":material/menu_book:")],
     position="top",
 )
