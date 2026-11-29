@@ -10,7 +10,7 @@
 Quand on débute sur le marché du travail américain, toutes les régions et tous les secteurs ne se valent pas.  
 **Notre problématique :** *Dans quels États et quels secteurs trouve-t-on le plus d'offres à temps plein pour les juniors sur LinkedIn, et qu'est-ce qui fait vraiment grimper le salaire de départ (secteur, région, télétravail) ?*
 
-Pour y répondre, nous avons construit un **Data Lakehouse complet** qui traite **530 Mo de données brutes Kaggle** sur un cluster distribué **HDFS + Spark + Delta Lake** et restitue les résultats dans une web app **Streamlit** au design inspiré d'*Alignly HR*.
+Pour y répondre, nous avons construit un **Data Lakehouse complet** qui traite **530 Mo de données brutes Kaggle** sur un cluster distribué **HDFS + Spark + Delta Lake** et restitue les résultats dans une web app **Streamlit** moderne et épurée.
 
 ---
 
@@ -120,7 +120,7 @@ task down             # Arrêter les conteneurs (conserve les données HDFS)
 
 ```text
 .
-├── app/dashboard.py          # Application web Streamlit (Design Alignly HR)
+├── app/dashboard.py          # Application web Streamlit (LinkedIn Job Postings - Le radar Big Data du premier emploi)
 ├── notebooks/                # Les 4 chapitres du projet (J1 Bronze → J2 Silver → J3 Gold → J4 IA)
 ├── config/                   # Configurations HDFS (blocs 16 Mo, réplication 2) et Spark/Delta
 ├── docker/                   # Images Docker Hadoop 3.5 et PySpark 4.2 / Python 3.15
