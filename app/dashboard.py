@@ -881,7 +881,7 @@ def page_overview():
         '<div class="alignly-header">'
         '<div>'
         '<div class="alignly-breadcrumb">Lakehouse HDFS & Delta Lake <span>›</span> <b>Dashboard</b></div>'
-        '<h1 class="alignly-title">Où trouver un premier emploi à temps plein ?</h1>'
+        '<h1 class="alignly-title">LinkedIn Job Postings - Le radar Big Data du premier emploi</h1>'
         f'<p class="alignly-sub">{scope}</p>'
         '</div>'
         '<div class="alignly-pills">'
