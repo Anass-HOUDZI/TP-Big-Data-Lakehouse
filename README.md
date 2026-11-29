@@ -1,11 +1,11 @@
-# LinkedIn Job Postings - Le radar Big Data du premier emploi sur LinkedIn
+# LinkedIn Job Postings - Le radar Big Data du premier emploi
 
 **Où lancer sa carrière aux États-Unis ? Analyse distribuée de 123 849 offres LinkedIn.**  
-*Par Houdzi Anass & Koné Barakissa · M2 IPSSI*
+*Par Barakissa Koné et Anass Houdzi - M2 IPSSI*
 
 ---
 
-## Le Pitch
+## Contexte
 
 Quand on débute sur le marché du travail américain, toutes les régions et tous les secteurs ne se valent pas.  
 **Notre problématique :** *Dans quels États et quels secteurs trouve-t-on le plus d'offres à temps plein pour les juniors sur LinkedIn, et qu'est-ce qui fait vraiment grimper le salaire de départ (secteur, région, télétravail) ?*
