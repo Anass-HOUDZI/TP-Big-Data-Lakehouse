@@ -1,10 +1,3 @@
-"""Dashboard Streamlit — offres LinkedIn juniors à temps plein (couche Gold, HDFS + Delta Lake).
-
-Design System adapté de « Alignly — HR Management Dashboard » (Dribbble) :
-- Palette signature : Sage Mint (#7bc67e), Deep Petrol Slate (#3d6b82), Cool Bento Surface (#f3f6f8), Pure Canvas (#ffffff).
-- Cartes Bento harmonisées (rayon 24px, hauteurs alignées, sans bordures néon ni liserés multicolores).
-- Le dashboard ne lit QUE des tables pré-calculées de /lakehouse/gold/ (consigne J4).
-"""
 from datetime import timedelta
 
 import pandas as pd
@@ -13,7 +6,7 @@ import streamlit as st
 from pyspark.sql import SparkSession
 
 st.set_page_config(
-    page_title="Alignly · Offres Juniors LinkedIn Lakehouse",
+    page_title="LinkedIn Job Postings - Le radar Big Data du premier emploi sur LinkedIn",
     page_icon=":material/work:",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -31,9 +24,6 @@ ALL_SEGMENTS = "Tous les segments (51 zones)"
 N_ZONES = 51  # 50 États + District of Columbia
 US_MEDIAN_SALARY_REF = 55110.0
 
-# ==============================================================================
-# Design System « Alignly HR » (Sage Mint + Deep Petrol + Soft Bento Cards)
-# ==============================================================================
 THEMES = {
     "light": dict(
         canvas="#ffffff",
