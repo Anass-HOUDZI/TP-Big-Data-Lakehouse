@@ -6,7 +6,7 @@ import streamlit as st
 from pyspark.sql import SparkSession
 
 st.set_page_config(
-    page_title="LinkedIn Job Postings - Le radar Big Data du premier emploi sur LinkedIn",
+    page_title="LinkedIn Job Postings - Le radar Big Data du premier emploi",
     page_icon=":material/work:",
     layout="wide",
     initial_sidebar_state="collapsed",
